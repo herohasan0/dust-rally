@@ -404,6 +404,7 @@ function makeCan() {
   cap.position.y = .72; g.add(body, cap); g.rotation.z = .35; g.traverse(o => o.castShadow = !!o.isMesh); return g;
 }
 const gateIdx = [...Array(GATES)].map((_, k) => ((k + 1) * N / GATES) % N);
+const NOS_OFF = 1.5, NOS_HIT = 1; // can offset from the centre line (= where holding an arrow takes you), and how close (m) the car must pass (its body touches the can)
 const gates = gateIdx.map((i, k) => {
   const p = pts[i], n = nrm(i), m = mat(0xffffff), g = new THREE.Group();
   for (const s of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(.3, 3.4, .3), m); post.position.set(n.x * s * (W + 1.8), 1.7 - s * (W + 1.8) * BANK[i], n.z * s * (W + 1.8)); post.castShadow = true; g.add(post); addCol(p.x + n.x * s * (W + 1.8), p.z + n.z * s * (W + 1.8), .25); } // posts stand well clear of the road
@@ -412,9 +413,13 @@ const gates = gateIdx.map((i, k) => {
   let can = null;
   if (k < GATES - 1) { // every checkpoint but the finish refills NOS: a sign on the banner and a canister to grab
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.28), signM); sign.position.y = 4.45; sign.rotation.y = ban.rotation.y + Math.PI; g.add(sign); // face oncoming cars
-    can = makeCan(); can.position.y = 1.6; g.add(can);
+    can = makeCan(); g.add(can);
   }
-  g.position.set(p.x, hAt(i), p.z); scene.add(g); return {p, m, g, can, pop: 0};
+  // the can sits left, centre or right (fixed per checkpoint, the same on every phone); you only get NOS by driving through it
+  const nearJump = JUMPS.some(j => Math.min((j - i + N) % N, (i - j + N) % N) < 32); // near a jump the autopilot keeps you centred, so the can is too
+  const off = nearJump ? 0 : [-NOS_OFF, 0, NOS_OFF][Math.floor((Math.sin(k * 91.7 + 3.1) * .5 + .5) * 2999) % 3], cy = 1.6 - off * BANK[i];
+  if (can) can.position.set(n.x * off, cy, n.z * off);
+  g.position.set(p.x, hAt(i), p.z); scene.add(g); return {p, m, g, can, off, cy};
 });
 
 // ---------- cars ----------
@@ -493,7 +498,7 @@ function readInput() {
 const DECEL = 16, LAT = 14; // braking (m/s²) and cornering grip (m/s²) the autopilot plans with
 // direct share of your steering, autopilot steering gain, how much it steers by travel direction vs nose,
 // how fast (m/s) your arrows slide the line, how far (m) from the centre the line can go (road half-width is 4.3 m)
-const AST = [0, 3.5, .5, 3, 1.5];
+const AST = [0, 3.5, .5, 3, 1.5, .8, 14]; // ..., look-ahead (s of travel), look-ahead cap (track samples)
 let DRE = .5; // a drift ends once you're this far (× half-width) from the centre line
 function auto(c, sx, dt = 1 / 60) {
   const tp = nearest(c.x, c.z), vf = c.vf || 0;
@@ -523,7 +528,7 @@ function auto(c, sx, dt = 1 / 60) {
   c.lane = Math.max(-AST[4], Math.min(AST[4], (c.lane || 0) + sx * AST[3] * dt));
   if (Math.abs(c.lane) > lm) c.lane -= Math.sign(c.lane) * Math.min(Math.abs(c.lane) - lm, AST[3] * dt); // glide in, no swerve
   if (!sx) c.lane -= Math.sign(c.lane) * Math.min(Math.abs(c.lane), .6 * dt); // eases back to the middle when you let go
-  const L = Math.round(Math.max(6, Math.min(14, vf * .5 / SEG))), ai = (tp.i + L) % N, q = pts[ai], nq = nrm(ai);
+  const L = Math.round(Math.max(6, Math.min(AST[6], vf * AST[5] / SEG))), ai = (tp.i + L) % N, q = pts[ai], nq = nrm(ai);
   const aim = Math.atan2(q.x + nq.x * c.lane - c.x, q.z + nq.z * c.lane - c.z);
   const wrap = a => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
   const ref = c.h + (Math.hypot(c.vx, c.vz) > 3 ? AST[2] * wrap(Math.atan2(c.vx, c.vz) - c.h) : 0); // blend of where the car points and where it's going
@@ -785,8 +790,9 @@ function frame(now) {
   if (state === 'race') {
     // a gate counts once you've crossed its line (up to ~40 m past it) while near the road, not only by its centre point
     const at = nearest(me.x, me.z), crossed = gi => (at.i - gi + N) % N <= 25 && at.d < W + 8;
-    let got = false;
-    gates.forEach((gt, k) => { if (gt.can && gt.can.visible && crossed(gateIdx[k])) { gt.can.visible = false; me.nosT = 2.5; sfx.refill(); got = true; } }); // NOS can be grabbed in any order
+    // NOS: only when the car passes through the can, checked just as it crosses the line (a miss stays missed)
+    const lat = trackPos(me.x, me.z).lat;
+    gates.forEach((gt, k) => { if (gt.can && gt.can.visible && (at.i - gateIdx[k] + N) % N <= 3 && at.d < W + 8 && Math.abs(lat - gt.off) < NOS_HIT) { gt.can.visible = false; me.nosT = 2.5; sfx.refill(); } });
     if (crossed(gateIdx[me.gate])) {
       me.gate++; buzz(20);
       if (me.gate === GATES) finish();
@@ -804,7 +810,7 @@ function frame(now) {
   me.nosT = Math.max(0, me.nosT - dt);
   if (inp.nos) { if (!wasNos) { sfx.nosOn(); buzz(30); } bump = Math.max(bump, .12); }
   wasNos = inp.nos;
-  gates.forEach(g => { if (g.can) { g.can.rotation.y += dt * 2.5; g.can.position.y = 1.6 + Math.sin(performance.now() * .004) * .2; } });
+  gates.forEach(g => { if (g.can) { g.can.rotation.y += dt * 2.5; g.can.position.y = g.cy + Math.sin(performance.now() * .004) * .2; } });
   crashCD -= dt;
   if (state === 'race') {
     if (sliding && !me.off) { drift += Math.abs(me.slip) * dt * 6; driftDur += dt; driftGrace = .4; }
@@ -872,7 +878,7 @@ requestAnimationFrame(frame);
 
 // self-check: open with #test and read the console
 if (location.hash === '#test') {
-  window.dbg = {me, fr, step, held, auto, renderer, scene, sun, CHUNKS, crashLog, cols, W, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
+  window.dbg = {me, fr, step, held, auto, renderer, scene, sun, CHUNKS, gates, gateIdx, crashLog, cols, W, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
   const c = {x: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false};
   for (let i = 0; i < 120; i++) step(c, {steer: 0, gas: 1, brake: 0, hb: false}, 1 / 60);
   console.assert(c.z > 10 && Math.abs(c.x) < .01, 'gas drives forward', c);
