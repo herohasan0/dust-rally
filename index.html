@@ -52,6 +52,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 .pop{animation:pop .35s ease-out}@keyframes pop{0%{transform:scale(1.4)}100%{transform:scale(1)}}
 #count.pop{animation:cpop .7s ease-out}@keyframes cpop{0%{transform:scale(2.4);opacity:0}25%{transform:scale(.95);opacity:1}40%{transform:scale(1)}}
 #mute{left:12px;top:calc(10px + env(safe-area-inset-top));pointer-events:auto;width:auto;min-height:36px;margin:0;padding:6px 10px;font-size:12px;font-weight:700;color:#fff}
+#pause{left:12px;top:calc(54px + env(safe-area-inset-top));pointer-events:auto;width:auto;min-height:40px;margin:0;padding:6px 14px;font-size:15px;font-weight:900;letter-spacing:.1em;color:#fff;display:none}
+#pausep{top:50%;transform:translate(-50%,-50%);display:none;text-align:center}#pausep h2{margin:0 0 6px;font-size:30px}
 @media (prefers-reduced-motion:reduce){.pop,#count.pop,#toast.show{animation-duration:.01s}}
 </style></head><body>
 <div id="top" class="box"><div id="time">0:00.000</div><div id="gate">GATE 1 OF 20</div></div>
@@ -64,6 +66,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 <div id="drift" class="box">DRIFT</div>
 <div id="count"></div>
 <button id="mute" class="box">SOUND ON</button>
+<button id="pause" class="box" aria-label="Pause">&#10074;&#10074;</button>
 <div id="jb" class="ghost"></div><div id="jk" class="ghost"></div>
 
 <div id="menu" class="panel">
@@ -74,6 +77,12 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
   <button id="bSolo" class="alt">Drive solo</button>
   <p id="status"></p>
   <p class="help">The car accelerates by itself. Touch and drag anywhere: left/right = steer, up = NOS boost, down = brake, all the way sideways = handbrake drift. Drive through checkpoints with a NOS sign to refill. Keyboard: A/D steer, W = NOS, S = brake, space = drift.</p>
+</div>
+<div id="pausep" class="panel" role="dialog" aria-label="Paused">
+  <h2>Paused</h2><p id="pNote" class="help"></p>
+  <button id="bResume">Resume</button>
+  <button id="bRestart" class="alt">Restart</button>
+  <button id="bQuit" class="alt">Menu</button>
 </div>
 <div id="result" class="panel">
   <h2 id="rTitle">Finished</h2>
@@ -510,6 +519,7 @@ function placeAtStart(c, ln) {
   Object.assign(c, {x: p.x + n.x * ln, z: p.z + n.z * ln, h: Math.atan2(t.x, t.z), vx: 0, vz: 0, steer: 0, gate: 0, vf: 0, slip: 0, y: hAt(i) + .08, vy: 0, air: false, sync: true, airT: 0, grade: 0});
 }
 function begin() {
+  if (paused) setPause(false);
   $('menu').style.display = $('result').style.display = 'none';
   placeAtStart(me, lane); myTime = null; fr.fin = null; fr.drift = null; fr.gate = 0;
   drift = driftDur = driftTotal = 0; nos = .5; lastCount = null; gates.forEach(g => g.can && (g.can.visible = true)); conf = []; cfx.clearRect(0, 0, cf.width, cf.height);
@@ -567,6 +577,22 @@ $('bHost').onclick = () => { audioOn(); host(); }; $('bJoin').onclick = () => { 
 $('pin').onkeydown = e => { if (e.key === 'Enter') join(); };
 $('bSolo').onclick = () => { audioOn(); resetNet(); lane = 0; begin(); };
 $('bAgain').onclick = () => { audioOn(); send({t: 'go'}); begin(); };
+// pause: freezes the world and the clock (solo); with a friend the clock keeps running so pausing can't win a race
+let paused = 0; // performance.now() when paused, 0 while running
+function setPause(p) {
+  if (!p === !paused || (p && state !== 'race' && state !== 'count')) return;
+  if (p) { paused = performance.now(); if (ac) ac.suspend(); }
+  else { if (!conn) startT += performance.now() - paused; paused = 0; last = performance.now(); if (ac) ac.resume(); }
+  $('pausep').style.display = p ? 'block' : 'none';
+  $('pNote').textContent = conn ? 'Racing a friend: the clock keeps running.' : '';
+  $('bRestart').style.display = conn ? 'none' : '';
+}
+$('pause').onclick = () => setPause(true);
+$('bResume').onclick = () => setPause(false);
+$('bRestart').onclick = () => begin();
+$('bQuit').onclick = () => { setPause(false); $('bMenu').onclick(); };
+addEventListener('keydown', e => { if ((e.key === 'Escape' || e.key === 'p') && e.target.tagName !== 'INPUT') setPause(!paused); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); }); // phone call / app switch
 $('bMenu').onclick = () => { resetNet(); state = 'menu'; $('result').style.display = 'none'; $('menu').style.display = 'block'; status(''); };
 setInterval(() => { if (state !== 'menu') send({t: 's', x: +me.x.toFixed(2), z: +me.z.toFixed(2), h: +me.h.toFixed(3), vx: +me.vx.toFixed(2), vz: +me.vz.toFixed(2), st: +me.steer.toFixed(2), g: me.gate, n: me.nos ? 1 : 0, y: +me.y.toFixed(2)}); }, 50);
 
@@ -596,6 +622,7 @@ function land(gy) {
 const camPos = new THREE.Vector3(me.x, 5, me.z - 9);
 const angLerp = (a, b, k) => a + ((((b - a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - Math.PI) * k;
 function frame(now) {
+  if (paused) { requestAnimationFrame(frame); return; }
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   const inp = state === 'race' ? readInput() : NONE;
   const n = Math.ceil(dt / (1 / 60));
@@ -699,6 +726,7 @@ function frame(now) {
   sun.target.position.set(me.x, 0, me.z); sun.position.set(me.x + SUN.x, SUN.y, me.z + SUN.z); camera.lookAt(me.x + Math.sin(camH) * 6, 1.0 + me.y, me.z + Math.cos(camH) * 6);
   camera.rotateZ(Math.max(-.05, Math.min(.05, (me.slip || 0) * .005))); // lean into drifts
 
+  $('pause').style.display = state === 'race' || state === 'count' ? 'block' : 'none';
   $('time').textContent = fmt(state === 'race' ? (now - startT) / 1000 : state === 'done' ? myTime : 0);
   $('gate').textContent = me.gate >= GATES ? 'FINISHED' : me.gate === GATES - 1 ? 'FINISH LINE' : `GATE ${me.gate + 1} OF ${GATES}`;
   $('kmh').textContent = Math.round(sp * 3.6);
