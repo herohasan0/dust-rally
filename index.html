@@ -264,17 +264,32 @@ const pines = trees.filter(t => t.t < .5), rounds = trees.filter(t => t.t >= .5 
 // one InstancedMesh per part (trunk, leaves...) of a model, flat-shaded in the model's own colours
 // reference palette: sage greens and dark bark instead of Kenney's bright teal/orange
 const RECOLOR = {leafsDark: 0x56704a, leafsGreen: 0x6f8a55, woodBarkDark: 0x4d3b2e, woodBark: 0x5e4836, grass: 0x7b9152};
-function instModel(name, list, f, o) {
+const WIND = {value: 0}, LEAF_TINTS = [0xffffff, 0xe8f0c0, 0xc8e0d0, 0xf0e8b0].map(c => new THREE.Color(c));
+// trees bend in the wind, more towards the top; each one has its own phase
+const sway = m => { m.onBeforeCompile = sh => { sh.uniforms.uWind = WIND; sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    vec3 ip = instanceMatrix[3].xyz; float hh = max(position.y, 0.); hh *= hh;
+    transformed.x += sin(uWind * 1.6 + ip.x * .21 + ip.z * .13) * .022 * hh;
+    transformed.z += sin(uWind * 1.1 + ip.z * .17) * .016 * hh;`); }; return m; };
+function instModel(name, list, f, o, tree) {
   GL[name].updateMatrixWorld(true);
   GL[name].traverse(m => { if (!m.isMesh) return;
-    inst(m.geometry.clone().applyMatrix4(m.matrixWorld), mat(RECOLOR[m.material.name] ?? m.material.color.getHex()), list, f, o); });
+    const g = m.geometry.clone().applyMatrix4(m.matrixWorld), leaf = /leaf|grass/i.test(m.material.name);
+    if (tree && leaf) { // fake ambient occlusion: shaded underneath, sunlit on top
+      g.computeBoundingBox(); const {min, max} = g.boundingBox, y = g.attributes.position, c = [];
+      for (let i = 0; i < y.count; i++) { const k = .5 + .65 * ((y.getY(i) - min.y) / (max.y - min.y || 1)) ** .8; c.push(k, k, k); }
+      g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+    }
+    const mt = mat(RECOLOR[m.material.name] ?? m.material.color.getHex(), tree && leaf ? {vertexColors: true} : {});
+    const im = inst(g, tree ? sway(mt) : mt, list, f, o);
+    if (tree && leaf) list.forEach((t, i) => im.setColorAt(i, tint.copy(LEAF_TINTS[i % 4]).multiplyScalar(.85 + Math.random() * .3)));
+  });
 }
 const half = (a, k) => a.filter((_, i) => i % 2 === k), plant = (sc, sy = 1) => t => { dummy.position.set(t.x, t.y - .1, t.z); dummy.scale.set(sc * t.s, sc * sy * t.s, sc * t.s); dummy.rotation.y = t.t * 40; };
-instModel('tree_pineTallA_detailed', half(pines, 0), plant(5.5, 1.7)); // tall, thin pines like the reference
-instModel('tree_pineRoundC', half(pines, 1), plant(6, 1.5));
-instModel('tree_default', half(rounds, 0), plant(5.5));
-instModel('tree_oak', half(rounds, 1), plant(7));
-instModel('plant_bushLarge', bushes, plant(6));
+instModel('tree_pineTallA_detailed', half(pines, 0), plant(5.5, 1.7), undefined, true); // tall, thin pines like the reference
+instModel('tree_pineRoundC', half(pines, 1), plant(6, 1.5), undefined, true);
+instModel('tree_default', half(rounds, 0), plant(5.5), undefined, true);
+instModel('tree_oak', half(rounds, 1), plant(7), undefined, true);
+instModel('plant_bushLarge', bushes, plant(6), undefined, true);
 const near = (lo, hi, n) => { const a = []; for (let k = 0; a.length < n && k < n * 20; k++) { const i = Math.floor(rnd() * N), p = pts[i], q = nrm(i), o = (lo + rnd() * (hi - lo)) * (rnd() < .5 ? -1 : 1), x = p.x + q.x * o, z = p.z + q.z * o, tp = trackPos(x, z); if (tp.d > lo - 1) a.push({x, z, y: terrain(x, z, tp), s: .6 + rnd() * .9, r: rnd() * 6}); } return a; };
 const grass = inst(new THREE.ConeGeometry(.07, .95, 3), mat(0xd3e0a2), near(W + 1.5, 22, 4500), t => { dummy.position.set(t.x, t.y + .35 * t.s, t.z); dummy.scale.setScalar(t.s); dummy.rotation.set(t.r * .05, t.r, 0); }, {cast: false, vary: .5});
 if (MOBILE) grass.count = 1800; // all 4500 are still generated so the seeded world (rocks after this) matches on every device
@@ -684,6 +699,7 @@ const camPos = new THREE.Vector3(me.x, 5, me.z - 9);
 const angLerp = (a, b, k) => a + ((((b - a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - Math.PI) * k;
 function frame(now) {
   if (paused) { requestAnimationFrame(frame); return; }
+  WIND.value = now / 1000;
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   const inp = state === 'race' ? readInput() : NONE;
   const n = Math.ceil(dt / (1 / 60));
