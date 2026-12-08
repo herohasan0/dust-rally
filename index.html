@@ -108,7 +108,7 @@ const N = 600, W = 4.3, GATES = 20, MAX = 38, PREFIX = 'dustrally-v1-';
 // phones: lower resolution, cheaper shadows, less grass. The scene is drawn into rt (anti-aliased there),
 // so the screen itself needs no MSAA: the last pass is just one flat quad
 const MOBILE = matchMedia('(pointer: coarse)').matches;
-let PR = Math.min(devicePixelRatio, MOBILE ? 1 : 1.5);
+let PR = Math.min(devicePixelRatio, MOBILE ? 1.25 : 1.5);
 const renderer = new THREE.WebGLRenderer({antialias: false, powerPreference: 'high-performance'});
 renderer.setPixelRatio(PR);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
@@ -116,8 +116,8 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = MOBILE ? THREE.PCFS
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const HORIZON = 0xcfe0ec;
-const FAR = MOBILE ? 300 : 400; // fog end; phones see a bit less far, so fewer chunks are drawn
-scene.fog = new THREE.Fog(HORIZON, MOBILE ? 55 : 70, FAR);
+const FAR = 400; // fog end; chunks past it aren't drawn
+scene.fog = new THREE.Fog(HORIZON, 70, FAR);
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
 const camera = new THREE.PerspectiveCamera(68, 1, 0.5, 2000);
 scene.add(new THREE.HemisphereLight(0xbfd8f2, 0x6d6a3c, 1.25));
@@ -132,7 +132,7 @@ scene.add(sun, sun.target);
 const TOON = new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat); TOON.needsUpdate = true;
 const mat = (c, o) => Object.assign(new THREE.MeshToonMaterial({color: c, gradientMap: TOON, ...o}), {flatShading: true});
 // ink outlines: draw the scene off-screen, then darken pixels where depth jumps (silhouettes of trees, car, signs)
-const rt = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: MOBILE ? 0 : 4}); rt.depthTexture = new THREE.DepthTexture(1, 1);
+const rt = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: MOBILE ? 2 : 4}); rt.depthTexture = new THREE.DepthTexture(1, 1);
 const postM = new THREE.ShaderMaterial({depthTest: false, depthWrite: false,
   uniforms: {tC: {value: rt.texture}, tD: {value: rt.depthTexture}, px: {value: new THREE.Vector2()}, ink: {value: new THREE.Color(0x1e1b18)}},
   vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }',
@@ -203,7 +203,7 @@ function terrain(x, z, tp) {
 function surface(x, z) { const tp = trackPos(x, z); return tp.d < W + 1.4 ? roadY(tp) + .08 : terrain(x, z, tp); }
 // road surface: ambientCG Ground079S (CC0), tiled ~1.6 m along the lap (bigger tiles blur the gravel into flat tan from the chase cam). Tile length is chosen so a whole number of tiles fits the lap: no seam at the start
 const ROADTEX = await Promise.all(['road_color', 'road_normal'].map(n => new THREE.TextureLoader().loadAsync(`models/${n}.jpg`)));
-ROADTEX.forEach(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(MOBILE ? 2 : 8, renderer.capabilities.getMaxAnisotropy()); });
+ROADTEX.forEach(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(MOBILE ? 4 : 8, renderer.capabilities.getMaxAnisotropy()); });
 ROADTEX[0].colorSpace = THREE.SRGBColorSpace;
 const TILE = N * SEG / Math.round(N * SEG / 1.6);
 function ribbon(a, b, y, color, jit = .12) {
@@ -232,7 +232,7 @@ function ribbon(a, b, y, color, jit = .12) {
   // grass texture: ambientCG Ground037 (CC0, grass with earth patches), ~6 m tiles (fine lawn textures blur to flat colour from the chase cam). Its colour is divided back out (material colour = 1 / its average),
   // so the hand-made colour patches stay as they were and the texture only adds blade detail and bumps
   const [gc, gn] = await Promise.all(['grass_color', 'grass_normal'].map(n => new THREE.TextureLoader().loadAsync(`models/${n}.jpg`)));
-  for (const t of [gc, gn]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.setScalar(1700 / 6); t.anisotropy = Math.min(MOBILE ? 2 : 8, renderer.capabilities.getMaxAnisotropy()); }
+  for (const t of [gc, gn]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.setScalar(1700 / 6); t.anisotropy = Math.min(MOBILE ? 4 : 8, renderer.capabilities.getMaxAnisotropy()); }
   gc.colorSpace = THREE.SRGBColorSpace;
   const cv1 = Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d'); cv1.drawImage(gc.image, 0, 0, 1, 1);
   const avg = new THREE.Color().setRGB(...[...cv1.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => v / 255), THREE.SRGBColorSpace);
@@ -853,10 +853,10 @@ function frame(now) {
   // shadows: every frame on desktop, every 3rd frame on phones. The sun only moves on frames whose shadow map is redrawn, so shadows never slide
   if ((shadowTick & 7) === 0) for (const c of CHUNKS) c.visible = c.boundingSphere.center.distanceToSquared(camera.position) < (FAR + 30 + c.boundingSphere.radius) ** 2; // past the fog: not drawn
   if (!MOBILE || ++shadowTick % 3 === 0) { sun.target.position.set(me.x, 0, me.z); sun.position.set(me.x + SUN.x, SUN.y, me.z + SUN.z); renderer.shadowMap.needsUpdate = true; }
-  // too slow for ~1.5 s (under ~45 fps, ~53 on phones)? drop the resolution a step, down to 0.75x (0.6x on phones). Paused/hidden frames don't count
+  // too slow for ~1.5 s (under ~45 fps, ~53 on phones)? drop the resolution a step, down to 0.75x (0.9x on phones). Paused/hidden frames don't count
   ft += (dt * 1000 - ft) * .05; slowT = ft > (MOBILE ? 19 : 22) ? slowT + dt : 0;
   fpsN++; if (now - fpsT > 500) { $('fps').textContent = `${Math.round(fpsN * 1000 / (now - fpsT))} FPS · ${PR.toFixed(2)}x`; fpsN = 0; fpsT = now; }
-  if (slowT > 1.5 && PR > (MOBILE ? .6 : .75)) { PR = Math.max(MOBILE ? .6 : .75, PR - (MOBILE ? .2 : .25)); renderer.setPixelRatio(PR); resize(); slowT = 0; ft = 16; } camera.lookAt(me.x + Math.sin(camH) * 6, 1.0 + me.y, me.z + Math.cos(camH) * 6);
+  if (slowT > 1.5 && PR > (MOBILE ? .9 : .75)) { PR = Math.max(MOBILE ? .9 : .75, PR - (MOBILE ? .15 : .25)); renderer.setPixelRatio(PR); resize(); slowT = 0; ft = 16; } camera.lookAt(me.x + Math.sin(camH) * 6, 1.0 + me.y, me.z + Math.cos(camH) * 6);
   camera.rotateZ(Math.max(-.05, Math.min(.05, (me.slip || 0) * .005))); // lean into drifts
 
   $('pause').style.display = state === 'race' || state === 'count' ? 'block' : 'none';
