@@ -12,7 +12,7 @@ canvas{display:block}
 #time{font:700 34px/1 ui-monospace,Menlo,monospace}
 #gate{font-size:12px;font-weight:600;letter-spacing:.04em;margin-top:2px}
 #map{position:fixed;top:calc(10px + env(safe-area-inset-top));right:10px;width:96px;height:96px;background:rgba(20,22,28,.55);border-radius:6px;pointer-events:none}
-#spd{right:12px;bottom:calc(90px + env(safe-area-inset-bottom));text-align:center}
+#spd{right:12px;bottom:calc(14px + env(safe-area-inset-bottom));text-align:center}
 #spd b{font:800 44px/1 ui-monospace,Menlo,monospace;display:block}
 #spd span{font-size:11px}
 #opp{left:12px;top:calc(78px + env(safe-area-inset-top));font-size:13px;font-weight:600;display:none}
@@ -45,10 +45,6 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 #dsc{left:50%;bottom:calc(270px + env(safe-area-inset-bottom));transform:translateX(-50%);font-weight:800;font-size:19px;color:#ffd43b;display:none;white-space:nowrap}
 #gear{display:block;font-size:11px;opacity:.8}
 #rpm{display:block;height:5px;margin:3px 0 4px;background:rgba(255,255,255,.18);border-radius:3px;overflow:hidden}#rpmf{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffa94d,#ff6b6b)}
-#nosb{right:12px;bottom:calc(14px + env(safe-area-inset-bottom));width:168px;height:62px;pointer-events:none;box-sizing:border-box;padding:8px 12px;text-align:left;font-size:15px;transition:background .15s}
-#nosb i{display:block;height:9px;background:rgba(255,255,255,.18);border-radius:5px;margin-top:4px;overflow:hidden}
-#nosf{display:block;height:100%;width:50%;background:linear-gradient(90deg,#339af0,#a5d8ff);border-radius:5px}
-#nosb.on{background:#1c7ed6}#nosb.empty span{opacity:.4}
 .pop{animation:pop .35s ease-out}@keyframes pop{0%{transform:scale(1.4)}100%{transform:scale(1)}}
 #count.pop{animation:cpop .7s ease-out}@keyframes cpop{0%{transform:scale(2.4);opacity:0}25%{transform:scale(.95);opacity:1}40%{transform:scale(1)}}
 #mute{left:12px;top:calc(10px + env(safe-area-inset-top));pointer-events:auto;width:auto;min-height:36px;margin:0;padding:6px 10px;font-size:12px;font-weight:700;color:#fff}
@@ -62,7 +58,6 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 <div id="opp" class="box"></div>
 <div id="vig"></div><div id="flash"></div><canvas id="confetti"></canvas><div id="toast"></div>
 <div id="dsc" class="box"></div>
-<div id="nosb" class="pb" aria-label="NOS boost meter"><span>NOS &#9650;</span><i><b id="nosf"></b></i></div>
 <div id="spd" class="box"><span id="gear">GEAR 1</span><i id="rpm"><b id="rpmf"></b></i><b id="kmh">0</b><span>KM/H</span></div>
 <div id="pad" class="pb" role="group" aria-label="Steer: hold left or right"><span id="pl">&#9664;</span><span id="pr">&#9654;</span></div>
 <div id="count"></div>
@@ -357,7 +352,7 @@ const pole = mat(0x343a40);
   inst(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshLambertMaterial({map: jumpTex, side: THREE.DoubleSide}), jp, t => { dummy.position.set(t.x, t.y + 2, t.z); dummy.rotation.y = faceBack(t.i); }, {vary: 0});
 }
 { // hay bales lining the tightest bends (solid)
-  const hb = []; for (let i = 0; i < N; i += 3) if (Math.abs(curv[i]) > maxC * .7) hb.push(at(i, (curv[i] > 0 ? -1 : 1) * (W + 2.3)));
+  const hb = []; for (let i = 0; i < N; i += 3) if (Math.abs(curv[i]) > maxC * .7) hb.push(at(i, (curv[i] > 0 ? -1 : 1) * (W + 3.8))); // past the chevrons, with room to slide
   inst(new THREE.CylinderGeometry(.62, .62, 1.4, 10), mat(0xd9b44a), hb, t => { dummy.quaternion.setFromEuler(new THREE.Euler(Math.PI / 2, Math.atan2(TAN[t.i].x, TAN[t.i].z), 0, 'YXZ')); dummy.position.set(t.x, t.y + .62, t.z); });
   for (const t of hb) addCol(t.x, t.z, .75);
 }
@@ -398,8 +393,8 @@ function makeCan() {
 const gateIdx = [...Array(GATES)].map((_, k) => ((k + 1) * N / GATES) % N);
 const gates = gateIdx.map((i, k) => {
   const p = pts[i], n = nrm(i), m = mat(0xffffff), g = new THREE.Group();
-  for (const s of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(.3, 3.4, .3), m); post.position.set(n.x * s * (W + .8), 1.7 - s * (W + .8) * BANK[i], n.z * s * (W + .8)); post.castShadow = true; g.add(post); addCol(p.x + n.x * s * (W + .8), p.z + n.z * s * (W + .8), .25); }
-  const ban = new THREE.Mesh(new THREE.BoxGeometry(2 * W + 1.9, .7, .15), k === GATES - 1 ? mat(0x222222) : m);
+  for (const s of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(.3, 3.4, .3), m); post.position.set(n.x * s * (W + 1.8), 1.7 - s * (W + 1.8) * BANK[i], n.z * s * (W + 1.8)); post.castShadow = true; g.add(post); addCol(p.x + n.x * s * (W + 1.8), p.z + n.z * s * (W + 1.8), .25); } // posts stand well clear of the road
+  const ban = new THREE.Mesh(new THREE.BoxGeometry(2 * W + 3.9, .7, .15), k === GATES - 1 ? mat(0x222222) : m);
   ban.position.y = 3.4; ban.rotation.y = Math.atan2(n.x, n.z) + Math.PI / 2; ban.castShadow = true; g.add(ban);
   let can = null;
   if (k < GATES - 1) { // every checkpoint but the finish refills NOS: a sign on the banner and a canister to grab
@@ -437,7 +432,7 @@ const me = {x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false, gate: 0,
 const fr = {x: 0, y: 0, z: 0, h: 0, tx: 0, tz: 0, th: 0, vx: 0, vz: 0, steer: 0, gate: 0, fin: null, at: 0, mesh: makeCar(0x1c7ed6)};
 fr.mesh.g.visible = false;
 
-const HBK = [1.5, 1.3]; // drifting: tyre grip, extra turn-in
+const HBK = [3, 1.15]; // drifting: tyre grip, extra turn-in
 // physics: arcade 2D. forward = (sin h, cos h); positive steer = turn right
 function step(c, inp, dt) {
   const fx = Math.sin(c.h), fz = Math.cos(c.h);
@@ -483,15 +478,21 @@ function readInput() {
 }
 // autopilot: brakes for corners, drifts when you steer hard into one, keeps you on the road. You only steer.
 const DECEL = 16, LAT = 14; // braking (m/s²) and cornering grip (m/s²) the autopilot plans with
-const AST = [.45, .9]; // weight of your steering, weight of the assist
-let DRE = .6; // a drift ends once you're this far (× half-width) from the centre line
+// direct share of your steering, autopilot steering gain, how much it steers by travel direction vs nose,
+// how fast (m/s) your arrows slide the line, how far (m) from the centre the line can go (road half-width is 4.3 m)
+const AST = [0, 3.5, .5, 3, 1.5];
+let DRE = .5; // a drift ends once you're this far (× half-width) from the centre line
 function auto(c, sx, dt = 1 / 60) {
   const tp = nearest(c.x, c.z), vf = c.vf || 0;
   // safe speed now = slowest of (corner speed + room to brake) over the next stretch of road
+  // a jump ahead steals braking room: no brakes or grip while flying (~v²/30 m of air)
+  const airD = Math.max(8, vf * vf / 30);
+  const jumpAt = Math.min(...JUMPS.map(k => (k - tp.i + N) % N));
   let target = 99, corner = 0;
-  for (let j = 2, look = Math.ceil((vf * vf / (2 * DECEL) + 25) / SEG); j <= look; j += 2) {
+  for (let j = 2, look = Math.ceil((vf * vf / (2 * DECEL) + 25 + airD) / SEG); j <= look; j += 2) {
     const cv = curv[(tp.i + j) % N], v = Math.sqrt(LAT * 12 * SEG / Math.max(.05, Math.abs(cv)));
-    target = Math.min(target, Math.sqrt(v * v + 2 * DECEL * Math.max(0, (j - 6) * SEG)));
+    const room = (j - 6) * SEG - (jumpAt < j ? airD : 0);
+    target = Math.min(target, Math.sqrt(v * v + 2 * DECEL * Math.max(0, room)));
     if (j <= 14 && Math.abs(cv) > Math.abs(corner)) corner = cv;
   }
   const over = vf - target, brake = c.air || c.off ? 0 : Math.max(0, Math.min(1, (over - 1) / 4));
@@ -503,12 +504,18 @@ function auto(c, sx, dt = 1 / 60) {
   c.hbCd = Math.max(0, (c.hbCd || 0) - dt); if (c.hbCd > 0 && !c.hbDir) c.hb = false;
   if (c.hb && !c.hbDir) c.hbDir = Math.sign(sx); if (!c.hb) c.hbDir = 0;
   const hb = c.hb;
-  // steering assist: always aims at the road ~13 m ahead; your input is layered on top, so you shape the line but can't overshoot the bend
-  const q = pts[(tp.i + 8) % N], aim = Math.atan2(q.x - c.x, q.z - c.z);
-  const ref = hb && Math.hypot(c.vx, c.vz) > 3 ? Math.atan2(c.vx, c.vz) : c.h; // drifting: steer where the car is going, not where it points
-  const diff = ((aim - ref + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
-  const help = c.air ? 0 : AST[1];
-  const st = Math.max(-1, Math.min(1, sx * AST[0] + help * Math.max(-1, Math.min(1, -diff * 2.4))));
+  // your arrows slide the line you want across the road (it stays on the road); the autopilot steers to follow it.
+  // around jumps the line is kept near the middle so you take off straight and land on the road
+  const nearJump = Math.min(...JUMPS.map(k => Math.min((k - tp.i + N) % N, (tp.i - k + N) % N))) < 30, lm = nearJump ? .5 : AST[4];
+  c.lane = Math.max(-AST[4], Math.min(AST[4], (c.lane || 0) + sx * AST[3] * dt));
+  if (Math.abs(c.lane) > lm) c.lane -= Math.sign(c.lane) * Math.min(Math.abs(c.lane) - lm, AST[3] * dt); // glide in, no swerve
+  if (!sx) c.lane -= Math.sign(c.lane) * Math.min(Math.abs(c.lane), .6 * dt); // eases back to the middle when you let go
+  const L = Math.round(Math.max(6, Math.min(14, vf * .5 / SEG))), ai = (tp.i + L) % N, q = pts[ai], nq = nrm(ai);
+  const aim = Math.atan2(q.x + nq.x * c.lane - c.x, q.z + nq.z * c.lane - c.z);
+  const wrap = a => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  const ref = c.h + (Math.hypot(c.vx, c.vz) > 3 ? AST[2] * wrap(Math.atan2(c.vx, c.vz) - c.h) : 0); // blend of where the car points and where it's going
+  const diff = wrap(aim - ref);
+  const st = Math.max(-1, Math.min(1, sx * AST[0] + (c.air ? 0 : Math.max(-1, Math.min(1, -diff * AST[1])))));
   return {steer: st, gas: over > -1 ? 0 : 1, brake, hb, nos: (c.nosT || 0) > 0 && !brake};
 }
 const NONE = {steer: 0, gas: 0, brake: 0, hb: false, nos: false};
@@ -614,6 +621,7 @@ function drawConfetti(dt) {
   for (const p of conf) { p.vy = p.vy * .985 + 1100 * dt; p.vx *= .985; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt; cfx.save(); cfx.translate(p.x, p.y); cfx.rotate(p.r); cfx.fillStyle = p.c; cfx.fillRect(-5, -3, 10, 6); cfx.restore(); }
 }
 // drift scoring: points build while sliding on the road, multiplier grows the longer you hold it, banked when the slide ends
+const crashLog = []; // test hook: where crashes happen
 let drift = 0, driftDur = 0, driftGrace = 0, driftTotal = 0, crashCD = 0, wasNos = false;
 const driftMult = () => 1 + Math.min(3, Math.floor(driftDur / 1.2) * .5);
 function bankDrift() { const sc = Math.round(drift * driftMult()); if (sc >= 30) { driftTotal += sc; toast('+' + sc + ' DRIFT', '#ffd43b'); sfx.bank(); } drift = driftDur = 0; }
@@ -623,7 +631,7 @@ let state = 'menu', startT = 0, myTime = null, best = 0, newBest = false, lastCo
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, '0')}`;
 function placeAtStart(c, ln) {
   const i = 9, p = pts[i], t = tan(i), n = nrm(i);
-  Object.assign(c, {x: p.x + n.x * ln, z: p.z + n.z * ln, h: Math.atan2(t.x, t.z), vx: 0, vz: 0, steer: 0, gate: 0, vf: 0, slip: 0, y: hAt(i) + .08, vy: 0, air: false, sync: true, airT: 0, grade: 0});
+  Object.assign(c, {x: p.x + n.x * ln, z: p.z + n.z * ln, h: Math.atan2(t.x, t.z), vx: 0, vz: 0, steer: 0, gate: 0, vf: 0, slip: 0, y: hAt(i) + .08, vy: 0, air: false, sync: true, airT: 0, grade: 0, lane: 0, hb: false, hbDir: 0});
 }
 function begin() {
   if (paused) setPause(false);
@@ -742,7 +750,7 @@ function frame(now) {
     const hit = collide(me);
     if (hit > 3) {
       bump = Math.max(bump, Math.min(1, hit / 12)); for (let q = 0; q < 3; q++) puff(me);
-      if (crashCD <= 0) { crashCD = .3; thud(hit); buzz(Math.min(90, hit * 6)); if (hit > 8) flash('#ff6b6b', .22); if (drift > 0) { drift = driftDur = 0; toast('DRIFT LOST', '#ff8787'); sfx.lost(); } }
+      if (crashCD <= 0) { crashCD = .3; crashLog.push({i: tp0.i, d: +tp0.d.toFixed(1), kmh: Math.round(hit * 3.6), air: me.air, t: +((performance.now() - startT) / 1000).toFixed(1)}); thud(hit); buzz(Math.min(90, hit * 6)); if (hit > 8) flash('#ff6b6b', .22); if (drift > 0) { drift = driftDur = 0; toast('DRIFT LOST', '#ff8787'); sfx.lost(); } }
     }
     // vertical: stick to the road, or fly when it drops away faster than gravity can pull the car down (crests, jumps)
     const tp = trackPos(me.x, me.z), onRoad = tp.d < W + 1.4, gy = onRoad ? roadY(tp) + .08 : terrain(me.x, me.z, tp);
@@ -784,7 +792,6 @@ function frame(now) {
   me.nosT = Math.max(0, me.nosT - dt);
   if (inp.nos) { if (!wasNos) { sfx.nosOn(); buzz(30); } bump = Math.max(bump, .12); }
   wasNos = inp.nos;
-  $('nosf').style.width = me.nosT / 2.5 * 100 + '%'; $('nosb').classList.toggle('on', inp.nos); $('nosb').classList.toggle('empty', me.nosT <= 0);
   gates.forEach(g => { if (g.can) { g.can.rotation.y += dt * 2.5; g.can.position.y = 1.6 + Math.sin(performance.now() * .004) * .2; } });
   crashCD -= dt;
   if (state === 'race') {
@@ -853,7 +860,7 @@ requestAnimationFrame(frame);
 
 // self-check: open with #test and read the console
 if (location.hash === '#test') {
-  window.dbg = {me, fr, step, held, auto, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
+  window.dbg = {me, fr, step, held, auto, crashLog, cols, W, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
   const c = {x: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false};
   for (let i = 0; i < 120; i++) step(c, {steer: 0, gas: 1, brake: 0, hb: false}, 1 / 60);
   console.assert(c.z > 10 && Math.abs(c.x) < .01, 'gas drives forward', c);
