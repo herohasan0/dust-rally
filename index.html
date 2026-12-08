@@ -97,10 +97,13 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-// Kenney Car Kit + Nature Kit (CC0), copied into models/
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+// models/: Kenney Nature Kit (CC0) + sport coupe from Fab/Sketchfab, shrunk with gltf-transform (meshopt + webp)
 const GL = {};
-await Promise.all(['sedan-sports', 'hatchback-sports', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_default', 'tree_oak', 'plant_bushLarge', 'rock_largeA', 'rock_largeB']
-  .map(n => new GLTFLoader().loadAsync(`models/${n}.glb`).then(g => GL[n] = g.scene)));
+await Promise.all(['coupe', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_default', 'tree_oak', 'plant_bushLarge', 'rock_largeA', 'rock_largeB']
+  .map(n => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`models/${n}.glb`).then(g => GL[n] = g.scene)));
+// the coupe's paint is authored as bare metal, which only mirrors our pale sky and reads near-black: make it glossy paint instead
+GL.coupe.traverse(o => { if (o.isMesh && o.material.name === 'car-body') Object.assign(o.material, {metalnessMap: null, metalness: .15, roughness: .55}); });
 const $ = id => document.getElementById(id);
 const N = 600, W = 4.3, GATES = 20, MAX = 38, PREFIX = 'dustrally-v1-';
 
@@ -122,8 +125,30 @@ const sun = new THREE.DirectionalLight(0xffe2b0, 3.2); sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = .05; sun.shadow.bias = -.0005;
 Object.assign(sun.shadow.camera, {left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 320}); sun.shadow.camera.updateProjectionMatrix();
 scene.add(sun, sun.target);
-const mat = (c, o) => new THREE.MeshLambertMaterial({color: c, flatShading: true, ...o});
-function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+// cel shading: 3 flat light bands instead of smooth Lambert, like the reference's painted look
+const TOON = new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat); TOON.needsUpdate = true;
+const mat = (c, o) => Object.assign(new THREE.MeshToonMaterial({color: c, gradientMap: TOON, ...o}), {flatShading: true});
+// ink outlines: draw the scene off-screen, then darken pixels where depth jumps (silhouettes of trees, car, signs)
+const rt = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: 4}); rt.depthTexture = new THREE.DepthTexture(1, 1);
+const postM = new THREE.ShaderMaterial({depthTest: false, depthWrite: false,
+  uniforms: {tC: {value: rt.texture}, tD: {value: rt.depthTexture}, px: {value: new THREE.Vector2()}, ink: {value: new THREE.Color(0x1e1b18)}},
+  vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+  // 1/viewDepth is linear across any flat surface on screen, so its Laplacian is ~0 on ground/walls and large only at edges
+  fragmentShader: `uniform sampler2D tC, tD; uniform vec2 px; uniform vec3 ink; varying vec2 v;
+    float W(vec2 o){ return 2000. - texture2D(tD, v + o * px).x * 1999.5; }
+    void main(){
+      vec4 c = texture2D(tC, v); float w = W(vec2(0.)), d = 1000. / w;
+      float e = abs(W(vec2(1., 0.)) + W(vec2(-1., 0.)) + W(vec2(0., 1.)) + W(vec2(0., -1.)) - 4. * w) / w;
+      float k = smoothstep(.03, .09, e) * (1. - smoothstep(50., 140., d));
+      gl_FragColor = vec4(mix(c.rgb, ink, k * .8), 1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`});
+const postScene = new THREE.Scene(), postCam = new THREE.Camera(), postQ = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postM); postQ.frustumCulled = false; postScene.add(postQ);
+function resize() {
+  renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  const b = renderer.getDrawingBufferSize(new THREE.Vector2()); rt.setSize(b.x, b.y); postM.uniforms.px.value.set(1 / b.x, 1 / b.y);
+}
 addEventListener('resize', resize); resize();
 const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
@@ -186,7 +211,7 @@ function ribbon(a, b, y, color, jit = .12) {
 }
 { // ground: one big low-poly sheet with per-vertex colour patches
   const g = new THREE.PlaneGeometry(1700, 1700, 200, 200); g.rotateX(-Math.PI / 2);
-  const P = g.attributes.position, col = [], lush = new THREE.Color(0x5f9a3f), dry = new THREE.Color(0xa9b95a), dirt = new THREE.Color(0xa28a5c), c = new THREE.Color();
+  const P = g.attributes.position, col = [], lush = new THREE.Color(0x7a9558), dry = new THREE.Color(0xa3a86e), dirt = new THREE.Color(0xa28a5c), c = new THREE.Color();
   for (let i = 0; i < P.count; i++) {
     const x = P.getX(i), z = P.getZ(i), tp = Math.abs(x) > 420 || Math.abs(z) > 360 ? {d: 200, h: 0, lat: 0, bank: 0} : trackPos(x, z), d = tp.d;
     P.setY(i, terrain(x, z, tp));
@@ -214,16 +239,16 @@ function inst(geo, m, list, f, {cast = true, vary = .3} = {}) {
 }
 const pines = trees.filter(t => t.t < .5), rounds = trees.filter(t => t.t >= .5 && t.t < .85), bushes = trees.filter(t => t.t >= .85);
 // one InstancedMesh per part (trunk, leaves...) of a model, flat-shaded in the model's own colours
-const FOREST = new THREE.Color(0x3d7a2e);
+// reference palette: sage greens and dark bark instead of Kenney's bright teal/orange
+const RECOLOR = {leafsDark: 0x56704a, leafsGreen: 0x6f8a55, woodBarkDark: 0x4d3b2e, woodBark: 0x5e4836, grass: 0x7b9152};
 function instModel(name, list, f, o) {
   GL[name].updateMatrixWorld(true);
   GL[name].traverse(m => { if (!m.isMesh) return;
-    const c = m.material.color.clone(); if (/leaf/i.test(m.material.name)) c.lerp(FOREST, .55); // Kenney leaves are teal; pull toward forest green
-    inst(m.geometry.clone().applyMatrix4(m.matrixWorld), mat(c.getHex()), list, f, o); });
+    inst(m.geometry.clone().applyMatrix4(m.matrixWorld), mat(RECOLOR[m.material.name] ?? m.material.color.getHex()), list, f, o); });
 }
-const half = (a, k) => a.filter((_, i) => i % 2 === k), plant = sc => t => { dummy.position.set(t.x, t.y - .1, t.z); dummy.scale.setScalar(sc * t.s); dummy.rotation.y = t.t * 40; };
-instModel('tree_pineTallA_detailed', half(pines, 0), plant(6.5));
-instModel('tree_pineRoundC', half(pines, 1), plant(7.5));
+const half = (a, k) => a.filter((_, i) => i % 2 === k), plant = (sc, sy = 1) => t => { dummy.position.set(t.x, t.y - .1, t.z); dummy.scale.set(sc * t.s, sc * sy * t.s, sc * t.s); dummy.rotation.y = t.t * 40; };
+instModel('tree_pineTallA_detailed', half(pines, 0), plant(5.5, 1.7)); // tall, thin pines like the reference
+instModel('tree_pineRoundC', half(pines, 1), plant(6, 1.5));
 instModel('tree_default', half(rounds, 0), plant(5.5));
 instModel('tree_oak', half(rounds, 1), plant(7));
 instModel('plant_bushLarge', bushes, plant(6));
@@ -334,24 +359,26 @@ const gates = gateIdx.map((i, k) => {
 // ---------- cars ----------
 function makeCar(model) {
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body); g.rotation.order = 'YXZ';
-  const K = 1.44, fw = [], spins = []; // Kenney cars are ~2.85 m long; scale to our 4.1 m car (wheel radius .43)
-  for (const n of GL[model].children) {
-    const o = n.clone(); o.position.multiplyScalar(K); o.scale.setScalar(K);
-    if (!n.name.startsWith('wheel')) { body.add(o); continue; }
-    const piv = new THREE.Group(), spin = new THREE.Group(); piv.position.copy(o.position); o.position.set(0, 0, 0);
-    spin.add(o); piv.add(spin); g.add(piv); spins.push(spin); if (n.name.includes('front')) fw.push(piv);
+  // coupe: its wheels come stacked at the origin (the author's rig isn't exported), so each one is snapped onto its brake disc
+  const K = .9, fw = [], spins = [], src = GL[model].clone(true), wrap = new THREE.Group(); wrap.scale.setScalar(K); wrap.add(src); body.add(wrap);
+  g.updateMatrixWorld(true);
+  const disc = {}, wheels = [];
+  src.traverse(o => { if (/^brake-disc/.test(o.name)) { const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()).divideScalar(K); disc[(c.z > 0 ? 'Ft' : 'Bk') + (c.x > 0 ? 'L' : 'R')] = c; } if (/^Coupe-Wheel/.test(o.name)) wheels.push(o); });
+  for (const w of wheels) {
+    const key = w.name.match(/(Ft|Bk)(L|R)/).slice(1).join(''), piv = new THREE.Group(), spin = new THREE.Group();
+    piv.scale.setScalar(K); piv.add(spin); g.add(piv); g.updateMatrixWorld(true);
+    spin.attach(w); piv.position.copy(disc[key]).multiplyScalar(K); spins.push(spin); if (key.startsWith('Ft')) fw.push(piv);
   }
-  const bb = new THREE.Box3().setFromObject(body), tail = new THREE.MeshStandardMaterial({color: 0xff3b1f, emissive: 0xff3b1f, emissiveIntensity: .8});
-  for (const s of [-1, 1]) { const l = new THREE.Mesh(new THREE.BoxGeometry(.36, .12, .05), tail); l.position.set(s * bb.max.x * .62, bb.min.y + (bb.max.y - bb.min.y) * .5, bb.min.z - .02); body.add(l); }
+  let tail; src.traverse(o => { if (o.isMesh && o.material.name === 'Glass_-_Red_-_Rough') { tail = o.material = o.material.clone(); tail.emissive.set(0xff2000); } });
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   const flameM = new THREE.MeshBasicMaterial({color: 0x74c0fc, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false});
-  const flames = [-.45, .45].map(x => { const f = new THREE.Mesh(new THREE.ConeGeometry(.17, 1, 8), flameM); f.rotation.x = -Math.PI / 2; f.position.set(x, .52, -2.62); f.visible = false; body.add(f); return f; });
+  const flames = [-.45, .45].map(x => { const f = new THREE.Mesh(new THREE.ConeGeometry(.17, 1, 8), flameM); f.rotation.x = -Math.PI / 2; f.position.set(x, .4, -2.6); f.visible = false; body.add(f); return f; });
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 4.7), new THREE.MeshBasicMaterial({color: 0, transparent: true, opacity: .22, depthWrite: false}));
   sh.rotation.x = -Math.PI / 2; sh.position.y = .13; g.add(sh);
   scene.add(g); return {g, body, fw, flames, spins, tail};
 }
-const me = {x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false, gate: 0, mesh: makeCar('sedan-sports')};
-const fr = {x: 0, y: 0, z: 0, h: 0, tx: 0, tz: 0, th: 0, vx: 0, vz: 0, steer: 0, gate: 0, fin: null, at: 0, mesh: makeCar('hatchback-sports')};
+const me = {x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false, gate: 0, mesh: makeCar('coupe')};
+const fr = {x: 0, y: 0, z: 0, h: 0, tx: 0, tz: 0, th: 0, vx: 0, vz: 0, steer: 0, gate: 0, fin: null, at: 0, mesh: makeCar('coupe')};
 fr.mesh.g.visible = false;
 
 // physics: arcade 2D. forward = (sin h, cos h); positive steer = turn right
@@ -734,7 +761,7 @@ function frame(now) {
   if (conn) $('opp').textContent = fr.fin != null ? 'Friend: ' + fmt(fr.fin) : `Friend: gate ${fr.gate + 1}`;
   if (state === 'done') showResult();
   drawMap();
-  renderer.render(scene, camera);
+  renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
