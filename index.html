@@ -15,7 +15,7 @@ canvas{display:block}
 #spd b{font:800 44px/1 ui-monospace,Menlo,monospace;display:block}
 #spd span{font-size:11px}
 #opp{left:12px;top:calc(78px + env(safe-area-inset-top));font-size:13px;font-weight:600;display:none}
-#drift{left:12px;bottom:calc(14px + env(safe-area-inset-bottom));font-size:12px;font-weight:700;opacity:.35}
+#drift{left:12px;bottom:calc(14px + env(safe-area-inset-bottom));font-size:14px;font-weight:800;letter-spacing:.05em;color:#fff;width:auto;min-height:64px;margin:0;padding:0 18px;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;border:2px solid rgba(255,255,255,.35)}
 #drift.on{opacity:1;background:#e8590c}
 #count{position:fixed;inset:0;display:none;place-items:center;font:900 110px/1 system-ui;text-shadow:0 4px 20px rgba(0,0,0,.4);pointer-events:none}
 #jb,#jk{position:fixed;border-radius:50%;pointer-events:none;transform:translate(-50%,-50%)}
@@ -63,7 +63,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 <div id="dsc" class="box"></div>
 <div id="nosb" class="box"><span>NOS</span><i><b id="nosf"></b></i></div>
 <div id="spd" class="box"><span id="gear">GEAR 1</span><i id="rpm"><b id="rpmf"></b></i><b id="kmh">0</b><span>KM/H</span></div>
-<div id="drift" class="box">DRIFT</div>
+<button id="drift" class="box" aria-label="Hold to drift">DRIFT</button>
 <div id="count"></div>
 <button id="mute" class="box">SOUND ON</button>
 <button id="pause" class="box" aria-label="Pause">&#10074;&#10074;</button>
@@ -76,7 +76,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
   <div class="row"><input id="pin" inputmode="numeric" maxlength="4" placeholder="PIN" aria-label="Friend's PIN"><button id="bJoin" class="alt">Join</button></div>
   <button id="bSolo" class="alt">Drive solo</button>
   <p id="status"></p>
-  <p class="help">The car accelerates by itself. Touch and drag anywhere: left/right = steer, up = NOS boost, down = brake, all the way sideways = handbrake drift. Drive through checkpoints with a NOS sign to refill. Keyboard: A/D steer, W = NOS, S = brake, space = drift.</p>
+  <p class="help">The car accelerates by itself. Touch and drag anywhere: left/right = steer, up = NOS boost, down = brake, hold the DRIFT button (bottom left) to slide. The car gently follows the road when you're not steering hard. Drive through checkpoints with a NOS sign to refill. Keyboard: A/D steer, W = NOS, S = brake, space = drift.</p>
 </div>
 <div id="pausep" class="panel" role="dialog" aria-label="Paused">
   <h2>Paused</h2><p id="pNote" class="help"></p>
@@ -357,7 +357,7 @@ const gates = gateIdx.map((i, k) => {
 });
 
 // ---------- cars ----------
-function makeCar(model) {
+function makeCar(model, blue) {
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body); g.rotation.order = 'YXZ';
   // coupe: its wheels come stacked at the origin (the author's rig isn't exported), so each one is snapped onto its brake disc
   const K = .9, fw = [], spins = [], src = GL[model].clone(true), wrap = new THREE.Group(); wrap.scale.setScalar(K); wrap.add(src); body.add(wrap);
@@ -369,6 +369,14 @@ function makeCar(model) {
     piv.scale.setScalar(K); piv.add(spin); g.add(piv); g.updateMatrixWorld(true);
     spin.attach(w); piv.position.copy(disc[key]).multiplyScalar(K); spins.push(spin); if (key.startsWith('Ft')) fw.push(piv);
   }
+  if (blue) { // paint lives in a texture: swap red texels to blue in the shader, leave black trim/lights alone
+    let paint;
+    src.traverse(o => { if (o.isMesh && o.material.name === 'car-body') o.material = paint ??= Object.assign(o.material.clone(), {
+      onBeforeCompile: sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        vec3 c0 = diffuseColor.rgb; float rd = smoothstep(.04, .15, c0.r - max(c0.g, c0.b));
+        diffuseColor.rgb = mix(c0, vec3(c0.b, c0.g + c0.r * .3, c0.r * 1.1), rd);`); },
+      customProgramCacheKey: () => 'blue-paint'}); });
+  }
   let tail; src.traverse(o => { if (o.isMesh && o.material.name === 'Glass_-_Red_-_Rough') { tail = o.material = o.material.clone(); tail.emissive.set(0xff2000); } });
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   const flameM = new THREE.MeshBasicMaterial({color: 0x74c0fc, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false});
@@ -378,7 +386,7 @@ function makeCar(model) {
   scene.add(g); return {g, body, fw, flames, spins, tail};
 }
 const me = {x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false, gate: 0, mesh: makeCar('coupe')};
-const fr = {x: 0, y: 0, z: 0, h: 0, tx: 0, tz: 0, th: 0, vx: 0, vz: 0, steer: 0, gate: 0, fin: null, at: 0, mesh: makeCar('coupe')};
+const fr = {x: 0, y: 0, z: 0, h: 0, tx: 0, tz: 0, th: 0, vx: 0, vz: 0, steer: 0, gate: 0, fin: null, at: 0, mesh: makeCar('coupe', true)};
 fr.mesh.g.visible = false;
 
 // physics: arcade 2D. forward = (sin h, cos h); positive steer = turn right
@@ -405,7 +413,7 @@ function step(c, inp, dt) {
 }
 
 // ---------- input ----------
-const joy = {x: 0, y: 0}, keys = new Set(), R = 60;
+const joy = {x: 0, y: 0}, keys = new Set(), R = 75; let hbBtn = false;
 let jid = null, jc = {x: 0, y: 0};
 const jb = $('jb'), jk = $('jk');
 function placeJoy(x, y, kx, ky) { jb.style.left = x + 'px'; jb.style.top = y + 'px'; jk.style.left = kx + 'px'; jk.style.top = ky + 'px'; }
@@ -420,16 +428,23 @@ cv.addEventListener('pointermove', e => {
 });
 const endJoy = e => { if (e.pointerId !== jid) return; jid = null; joy.x = joy.y = 0; idleJoy(); };
 cv.addEventListener('pointerup', endJoy); cv.addEventListener('pointercancel', endJoy);
+{ const d = $('drift'), set = v => e => { hbBtn = v; if (v) { audioOn(); try { d.setPointerCapture(e.pointerId); } catch {} } };
+  d.addEventListener('pointerdown', set(true)); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) d.addEventListener(t, set(false)); d.oncontextmenu = e => e.preventDefault(); }
 addEventListener('keydown', e => { if (e.target.tagName !== 'INPUT') keys.add(e.key.toLowerCase()); });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 function readInput() {
-  const kd = (...k) => k.some(x => keys.has(x));
-  let sx = kd('arrowleft', 'a') ? -1 : kd('arrowright', 'd') ? 1 : Math.sign(joy.x) * Math.abs(joy.x) ** 1.3;
-  // gas is always on; pulling the stick well down brakes (and reverses once stopped)
-  const brake = kd('arrowdown', 's') ? 1 : joy.y > .3 ? (joy.y - .3) / .7 : 0;
-  const stickHb = Math.abs(joy.x) > .92 && me.vf > 12;
-  const boost = (kd('arrowup', 'w') || joy.y < -.6) && nos > 0 && !brake; // stick pushed to the top = NOS
-  return {steer: sx, gas: brake ? 0 : 1, brake, hb: kd(' ') || stickHb, nos: boost};
+  const kd = (...k) => k.some(x => keys.has(x)), jx = Math.abs(joy.x) < .06 ? 0 : joy.x; // small dead zone: a resting thumb doesn't steer
+  let sx = kd('arrowleft', 'a') ? -1 : kd('arrowright', 'd') ? 1 : Math.sign(jx) * Math.abs(jx) ** 1.4;
+  // brake / NOS only when the stick is pushed mostly down / up, so a sloppy thumb while steering doesn't fire them
+  const brake = kd('arrowdown', 's') ? 1 : joy.y > .5 && joy.y > Math.abs(joy.x) ? (joy.y - .5) / .5 : 0;
+  const hb = kd(' ') || hbBtn;
+  const boost = (kd('arrowup', 'w') || joy.y < -.65 && -joy.y > Math.abs(joy.x)) && nos > 0 && !brake; // stick pushed to the top = NOS
+  // steering assist: aim at the road ~13 m ahead; fades out as you steer harder, off while drifting or airborne
+  const tp = nearest(me.x, me.z), q = pts[(tp.i + 8) % N], want = Math.atan2(q.x - me.x, q.z - me.z);
+  const diff = ((want - me.h + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  const help = hb || me.air ? 0 : .75 * Math.max(0, 1 - Math.abs(sx) / .5);
+  sx = Math.max(-1, Math.min(1, sx + help * Math.max(-1, Math.min(1, -diff * 2.4))));
+  return {steer: sx, gas: brake ? 0 : 1, brake, hb, nos: boost};
 }
 const NONE = {steer: 0, gas: 0, brake: 0, hb: false, nos: false};
 
@@ -768,7 +783,7 @@ requestAnimationFrame(frame);
 
 // self-check: open with #test and read the console
 if (location.hash === '#test') {
-  window.dbg = {me, step, joy, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
+  window.dbg = {me, fr, step, joy, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
   const c = {x: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false};
   for (let i = 0; i < 120; i++) step(c, {steer: 0, gas: 1, brake: 0, hb: false}, 1 / 60);
   console.assert(c.z > 10 && Math.abs(c.x) < .01, 'gas drives forward', c);
