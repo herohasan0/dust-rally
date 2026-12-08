@@ -6,6 +6,7 @@
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#9cc7ee;font-family:system-ui,-apple-system,sans-serif;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none}
 canvas{display:block}
+*{touch-action:none}input{touch-action:manipulation} /* touch-action isn't inherited: every element must opt out of double-tap zoom */
 .box{position:fixed;background:rgba(20,22,28,.78);border-radius:6px;padding:6px 12px;pointer-events:none}
 #top{top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);text-align:center}
 #time{font:700 34px/1 ui-monospace,Menlo,monospace}
@@ -108,6 +109,10 @@ await Promise.all(['coupe', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_
 // the coupe's paint is authored as bare metal, which only mirrors our pale sky and reads near-black: make it glossy paint instead
 GL.coupe.traverse(o => { if (o.isMesh && o.material.name === 'car-body') Object.assign(o.material, {metalnessMap: null, metalness: .15, roughness: .55}); });
 const $ = id => document.getElementById(id);
+// iOS Safari ignores user-scalable=no: block double-tap zoom and pinch zoom by hand
+{ let lastTap = 0;
+  document.addEventListener('touchend', e => { const t = e.timeStamp; if (t - lastTap < 400 && e.target.tagName !== 'INPUT') e.preventDefault(); lastTap = t; }, {passive: false});
+  for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(ev, e => e.preventDefault(), {passive: false}); }
 const N = 600, W = 4.3, GATES = 20, MAX = 38, PREFIX = 'dustrally-v1-';
 
 // ---------- scene ----------
