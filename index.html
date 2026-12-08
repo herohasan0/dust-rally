@@ -12,14 +12,14 @@ canvas{display:block}
 #time{font:700 34px/1 ui-monospace,Menlo,monospace}
 #gate{font-size:12px;font-weight:600;letter-spacing:.04em;margin-top:2px}
 #map{position:fixed;top:calc(10px + env(safe-area-inset-top));right:10px;width:96px;height:96px;background:rgba(20,22,28,.55);border-radius:6px;pointer-events:none}
-#spd{right:12px;bottom:calc(14px + env(safe-area-inset-bottom));text-align:center}
-#spd b{font:800 44px/1 ui-monospace,Menlo,monospace;display:block}
+#spd{right:10px;top:calc(114px + env(safe-area-inset-top));width:96px;box-sizing:border-box;padding:5px 6px;text-align:center}
+#spd b{font:800 30px/1 ui-monospace,Menlo,monospace;display:block}
 #spd span{font-size:11px}
 #opp{left:12px;top:calc(78px + env(safe-area-inset-top));font-size:13px;font-weight:600;display:none}
 #count{position:fixed;inset:0;display:none;place-items:center;font:900 110px/1 system-ui;text-shadow:0 4px 20px rgba(0,0,0,.4);pointer-events:none}
-/* touch controls: only the steer pad (bottom-left); braking, drifting and NOS happen automatically */
+/* touch controls: only the steer pad (bottom-right, right thumb); braking, drifting and NOS happen automatically */
 .pb{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));height:76px;margin:0;padding:0;width:auto;border-radius:14px;background:rgba(20,22,28,.55);border:2px solid rgba(255,255,255,.35);color:#fff;font:900 15px system-ui;letter-spacing:.05em;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#pad{left:12px;right:112px;max-width:560px;display:flex;padding:0;overflow:hidden}#pad span{flex:1;display:grid;place-items:center;font-size:30px}#pad span+span{border-left:2px solid rgba(255,255,255,.25)}
+#pad{right:12px;width:min(72vw,320px);display:flex;padding:0;overflow:hidden}#pad span{flex:1;display:grid;place-items:center;font-size:30px}#pad span+span{border-left:2px solid rgba(255,255,255,.25)}
 #pad span.on,.pb.on{background:rgba(255,255,255,.3)}
 .ghost{opacity:.35}
 .panel{position:fixed;left:50%;transform:translateX(-50%);width:min(92vw,380px);background:#fbf7ef;color:#2b2118;border-radius:14px;padding:22px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
@@ -50,7 +50,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 #fps{left:12px;top:calc(104px + env(safe-area-inset-top));padding:3px 8px;font:700 11px/1.3 ui-monospace,Menlo,monospace;color:#fff;pointer-events:none}
 #pause{left:12px;top:calc(54px + env(safe-area-inset-top));pointer-events:auto;width:auto;min-height:40px;margin:0;padding:6px 14px;font-size:15px;font-weight:900;letter-spacing:.1em;color:#fff;display:none}
 #pausep{top:50%;transform:translate(-50%,-50%);display:none;text-align:center}#pausep h2{margin:0 0 6px;font-size:30px}
-@media (max-width:400px){#time{font-size:26px}#top{padding:5px 9px}#map{width:80px;height:80px}}
+@media (max-width:400px){#time{font-size:26px}#top{padding:5px 9px}#map{width:80px;height:80px}#spd{top:calc(98px + env(safe-area-inset-top));width:80px}}
 @media (prefers-reduced-motion:reduce){.pop,#count.pop,#toast.show{animation-duration:.01s}}
 </style></head><body>
 <div id="top" class="box"><div id="time">0:00.000</div><div id="gate">GATE 1 OF 20</div></div>
@@ -71,7 +71,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
   <div class="row"><input id="pin" inputmode="numeric" maxlength="4" placeholder="PIN" aria-label="Friend's PIN"><button id="bJoin" class="alt">Join</button></div>
   <button id="bSolo" class="alt">Drive solo</button>
   <p id="status"></p>
-  <p class="help">The car accelerates by itself. Hold the arrows (bottom left) to steer; slide your thumb across to switch sides. The car slows for corners by itself. Steer hard into a sharp bend to drift. Drive through a NOS sign for a boost. Keyboard: A/D or arrow keys.</p>
+  <p class="help">The car accelerates by itself. Hold the arrows (bottom right) to steer; slide your thumb across to switch sides. The car slows for corners by itself. Steer hard into a sharp bend to drift. Drive through a NOS sign for a boost. Keyboard: A/D or arrow keys.</p>
 </div>
 <div id="pausep" class="panel" role="dialog" aria-label="Paused">
   <h2>Paused</h2><p id="pNote" class="help"></p>
@@ -637,7 +637,7 @@ function drawConfetti(dt) {
 const crashLog = []; // test hook: where crashes happen
 let drift = 0, driftDur = 0, driftGrace = 0, driftTotal = 0, crashCD = 0, wasNos = false;
 const driftMult = () => 1 + Math.min(3, Math.floor(driftDur / 1.2) * .5);
-function bankDrift() { const sc = Math.round(drift * driftMult()); if (sc >= 30) { driftTotal += sc; toast('+' + sc + ' DRIFT', '#ffd43b'); sfx.bank(); } drift = driftDur = 0; }
+function bankDrift() { const sc = Math.round(drift * driftMult()); if (sc >= 30) { driftTotal += sc; sfx.bank(); } drift = driftDur = 0; }
 
 // ---------- race state ----------
 let state = 'menu', startT = 0, myTime = null, best = 0, newBest = false, lastCount = null, isHost = false, peer = null, conn = null, lane = 0;
@@ -744,7 +744,7 @@ let shadowTick = 0, ft = 16, slowT = 0, fpsN = 0, fpsT = 0, last = performance.n
 const G = 22; // a bit stronger than real gravity: snappier, arcade-style jumps
 function land(gy) {
   const imp = -me.vy; me.y = gy; me.air = false; me.sync = true; if (me.su) me.su.vy -= imp * .12;
-  if (me.airT > .3 && state === 'race') { const sc = Math.round(me.airT * 150); driftTotal += sc; toast(`AIR ${me.airT.toFixed(1)}s +${sc}`, '#ffd43b'); sfx.bank(); }
+  if (me.airT > .3 && state === 'race') { const sc = Math.round(me.airT * 150); driftTotal += sc; sfx.bank(); }
   if (imp > 4) { bump = Math.max(bump, Math.min(1, imp / 14)); thud(imp * .8); buzz(Math.min(80, imp * 5)); for (let q = 0; q < 4; q++) puff(me); }
 }
 const camPos = new THREE.Vector3(me.x, 5, me.z - 9);
@@ -763,7 +763,7 @@ function frame(now) {
     const hit = collide(me);
     if (hit > 3) {
       bump = Math.max(bump, Math.min(1, hit / 12)); for (let q = 0; q < 3; q++) puff(me);
-      if (crashCD <= 0) { crashCD = .3; crashLog.push({i: tp0.i, d: +tp0.d.toFixed(1), kmh: Math.round(hit * 3.6), air: me.air, t: +((performance.now() - startT) / 1000).toFixed(1)}); thud(hit); buzz(Math.min(90, hit * 6)); if (hit > 8) flash('#ff6b6b', .22); if (drift > 0) { drift = driftDur = 0; toast('DRIFT LOST', '#ff8787'); sfx.lost(); } }
+      if (crashCD <= 0) { crashCD = .3; crashLog.push({i: tp0.i, d: +tp0.d.toFixed(1), kmh: Math.round(hit * 3.6), air: me.air, t: +((performance.now() - startT) / 1000).toFixed(1)}); thud(hit); buzz(Math.min(90, hit * 6)); if (hit > 8) flash('#ff6b6b', .22); if (drift > 0) { drift = driftDur = 0; sfx.lost(); } }
     }
     // vertical: stick to the road, or fly when it drops away faster than gravity can pull the car down (crests, jumps)
     const tp = trackPos(me.x, me.z), onRoad = tp.d < W + 1.4, gy = onRoad ? roadY(tp) + .08 : terrain(me.x, me.z, tp);
@@ -788,12 +788,11 @@ function frame(now) {
     let got = false;
     gates.forEach((gt, k) => { if (gt.can && gt.can.visible && crossed(gateIdx[k])) { gt.can.visible = false; me.nosT = 2.5; sfx.refill(); got = true; } }); // NOS can be grabbed in any order
     if (crossed(gateIdx[me.gate])) {
-      gates[me.gate].pop = 1; me.gate++; pop($('gate')); flash('#ffe066', .22); buzz(20);
+      me.gate++; buzz(20);
       if (me.gate === GATES) finish();
-      else { sfx.gate(); toast((me.gate === GATES - 1 ? 'FINAL GATE!' : `${me.gate} / ${GATES}`) + (got ? ' +NOS' : ''), got ? '#a5d8ff' : '#fff'); }
-    } else if (got) toast('+NOS', '#a5d8ff');
+      else sfx.gate();
+    }
   }
-  gates.forEach(g => { if (g.pop > 0) { g.pop = Math.max(0, g.pop - dt * 3); g.g.scale.setScalar(1 + Math.sin(g.pop * Math.PI) * .25); } });
   gates.forEach((g, k) => g.m.color.setHex(k === me.gate ? 0xffc400 : k < me.gate ? 0x9aa59a : 0xffffff));
   const sliding = Math.abs(me.slip) > 2.2 && Math.abs(me.vf) > 5;
   if (sliding || me.off && Math.abs(me.vf) > 5 && Math.random() < .3) puff(me);
