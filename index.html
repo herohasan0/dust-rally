@@ -12,17 +12,15 @@ canvas{display:block}
 #time{font:700 34px/1 ui-monospace,Menlo,monospace}
 #gate{font-size:12px;font-weight:600;letter-spacing:.04em;margin-top:2px}
 #map{position:fixed;top:calc(10px + env(safe-area-inset-top));right:10px;width:96px;height:96px;background:rgba(20,22,28,.55);border-radius:6px;pointer-events:none}
-#spd{right:12px;bottom:calc(178px + env(safe-area-inset-bottom));text-align:center}
+#spd{right:12px;bottom:calc(90px + env(safe-area-inset-bottom));text-align:center}
 #spd b{font:800 44px/1 ui-monospace,Menlo,monospace;display:block}
 #spd span{font-size:11px}
 #opp{left:12px;top:calc(78px + env(safe-area-inset-top));font-size:13px;font-weight:600;display:none}
 #count{position:fixed;inset:0;display:none;place-items:center;font:900 110px/1 system-ui;text-shadow:0 4px 20px rgba(0,0,0,.4);pointer-events:none}
-/* touch controls: steer pad bottom-left (left thumb), DRIFT / BRAKE bottom-right and NOS above them (right thumb) */
+/* touch controls: only the steer pad (bottom-left); braking, drifting and NOS happen automatically */
 .pb{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));height:76px;margin:0;padding:0;width:auto;border-radius:14px;background:rgba(20,22,28,.55);border:2px solid rgba(255,255,255,.35);color:#fff;font:900 15px system-ui;letter-spacing:.05em;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #pad{left:12px;width:min(46vw,190px);display:flex;padding:0;overflow:hidden}#pad span{flex:1;display:grid;place-items:center;font-size:30px}#pad span+span{border-left:2px solid rgba(255,255,255,.25)}
 #pad span.on,.pb.on{background:rgba(255,255,255,.3)}
-#drift{right:12px;width:88px}#drift.on{background:#e8590c}
-#brk{right:108px;width:72px}
 .ghost{opacity:.35}
 .panel{position:fixed;left:50%;transform:translateX(-50%);width:min(92vw,380px);background:#fbf7ef;color:#2b2118;border-radius:14px;padding:22px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
 #menu{top:50%;transform:translate(-50%,-50%)}
@@ -47,7 +45,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 #dsc{left:50%;bottom:calc(270px + env(safe-area-inset-bottom));transform:translateX(-50%);font-weight:800;font-size:19px;color:#ffd43b;display:none;white-space:nowrap}
 #gear{display:block;font-size:11px;opacity:.8}
 #rpm{display:block;height:5px;margin:3px 0 4px;background:rgba(255,255,255,.18);border-radius:3px;overflow:hidden}#rpmf{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffa94d,#ff6b6b)}
-#nosb{right:12px;bottom:calc(98px + env(safe-area-inset-bottom));width:168px;height:70px;padding:8px 12px;text-align:left;font-size:15px;transition:background .15s}
+#nosb{right:12px;bottom:calc(14px + env(safe-area-inset-bottom));width:168px;height:62px;pointer-events:none;box-sizing:border-box;padding:8px 12px;text-align:left;font-size:15px;transition:background .15s}
 #nosb i{display:block;height:9px;background:rgba(255,255,255,.18);border-radius:5px;margin-top:4px;overflow:hidden}
 #nosf{display:block;height:100%;width:50%;background:linear-gradient(90deg,#339af0,#a5d8ff);border-radius:5px}
 #nosb.on{background:#1c7ed6}#nosb.empty span{opacity:.4}
@@ -64,11 +62,9 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 <div id="opp" class="box"></div>
 <div id="vig"></div><div id="flash"></div><canvas id="confetti"></canvas><div id="toast"></div>
 <div id="dsc" class="box"></div>
-<button id="nosb" class="pb" aria-label="Hold for NOS boost"><span>NOS &#9650;</span><i><b id="nosf"></b></i></button>
+<div id="nosb" class="pb" aria-label="NOS boost meter"><span>NOS &#9650;</span><i><b id="nosf"></b></i></div>
 <div id="spd" class="box"><span id="gear">GEAR 1</span><i id="rpm"><b id="rpmf"></b></i><b id="kmh">0</b><span>KM/H</span></div>
 <div id="pad" class="pb" role="group" aria-label="Steer: hold left or right"><span id="pl">&#9664;</span><span id="pr">&#9654;</span></div>
-<button id="brk" class="pb" aria-label="Hold to brake">BRAKE</button>
-<button id="drift" class="pb" aria-label="Hold to drift">DRIFT</button>
 <div id="count"></div>
 <button id="mute" class="box">SOUND ON</button>
 <button id="pause" class="box" aria-label="Pause">&#10074;&#10074;</button>
@@ -80,7 +76,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
   <div class="row"><input id="pin" inputmode="numeric" maxlength="4" placeholder="PIN" aria-label="Friend's PIN"><button id="bJoin" class="alt">Join</button></div>
   <button id="bSolo" class="alt">Drive solo</button>
   <p id="status"></p>
-  <p class="help">The car accelerates by itself. Hold the arrows (bottom left) to steer; slide your thumb across to switch sides. Hold NOS to boost, DRIFT to slide, BRAKE to slow down. The car gently follows the road when you're not steering hard. Drive through checkpoints with a NOS sign to refill. Keyboard: A/D steer, W = NOS, S = brake, space = drift.</p>
+  <p class="help">The car accelerates by itself. Hold the arrows (bottom left) to steer; slide your thumb across to switch sides. The car slows for corners by itself. Steer hard into a sharp bend to drift. Drive through a NOS sign for a boost. Keyboard: A/D or arrow keys.</p>
 </div>
 <div id="pausep" class="panel" role="dialog" aria-label="Paused">
   <h2>Paused</h2><p id="pNote" class="help"></p>
@@ -437,10 +433,11 @@ function makeCar(paint) {
   sh.rotation.x = -Math.PI / 2; sh.position.y = .13; g.add(sh);
   scene.add(g); return {g, body, fw, flames, spins, tail};
 }
-const me = {x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false, gate: 0, mesh: makeCar(0xc92a2a)};
+const me = {x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false, gate: 0, nosT: 0, mesh: makeCar(0xc92a2a)};
 const fr = {x: 0, y: 0, z: 0, h: 0, tx: 0, tz: 0, th: 0, vx: 0, vz: 0, steer: 0, gate: 0, fin: null, at: 0, mesh: makeCar(0x1c7ed6)};
 fr.mesh.g.visible = false;
 
+const HBK = [1.5, 1.3]; // drifting: tyre grip, extra turn-in
 // physics: arcade 2D. forward = (sin h, cos h); positive steer = turn right
 function step(c, inp, dt) {
   const fx = Math.sin(c.h), fz = Math.cos(c.h);
@@ -455,23 +452,17 @@ function step(c, inp, dt) {
   if (vf < -9) { c.vx -= fx * (vf + 9); c.vz -= fz * (vf + 9); vf = -9; }
   const vr = c.vx * -fz + c.vz * fx, sp = Math.hypot(c.vx, c.vz), dir = vf >= 0 ? 1 : -1;
   // grip pulls velocity toward the nose; once sliding, grip drops (keeps the drift going)
-  const grip = (inp.hb ? .8 : c.off ? 3 : 5) * (1 - .6 * Math.min(1, Math.abs(vr) / 10));
+  const grip = (inp.hb ? HBK[0] : c.off ? 3 : 5) * (1 - .6 * Math.min(1, Math.abs(vr) / 10));
   const k = c.air ? 0 : 1 - Math.exp(-grip * dt); // no tyre grip while flying
   c.vx += (fx * dir * sp - c.vx) * k; c.vz += (fz * dir * sp - c.vz) * k;
   c.steer += (inp.steer * .5 / (1 + Math.abs(vf) * .12) - c.steer) * Math.min(1, 12 * dt);
-  c.h -= vf * Math.tan(c.steer) / 2.5 * (inp.hb ? 1.6 : 1) * (c.air ? .25 : 1) * dt;
+  c.h -= vf * Math.tan(c.steer) / 2.5 * (inp.hb ? HBK[1] : 1) * (c.air ? .25 : 1) * dt;
   c.x += c.vx * dt; c.z += c.vz * dt;
   c.slip = vr; c.vf = vf;
 }
 
 // ---------- input ----------
-const keys = new Set(), held = {l: false, r: false, b: false, d: false, n: false};
-// hold buttons: pointer capture keeps a button pressed even if the thumb drifts a little off it
-function holdBtn(el, k) {
-  const set = v => e => { held[k] = v; el.classList.toggle('on', v); if (v) { audioOn(); try { el.setPointerCapture(e.pointerId); } catch {} } };
-  el.addEventListener('pointerdown', set(true)); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, set(false)); el.oncontextmenu = e => e.preventDefault();
-}
-holdBtn($('brk'), 'b'); holdBtn($('drift'), 'd'); holdBtn($('nosb'), 'n');
+const keys = new Set(), held = {l: false, r: false};
 { // steer pad: which half the thumb is on decides left/right, so you can slide across without lifting
   const pad = $('pad'); let pid = null;
   const at = e => { const r = pad.getBoundingClientRect(), right = e.clientX > r.left + r.width / 2; held.l = !right; held.r = right; $('pl').classList.toggle('on', !right); $('pr').classList.toggle('on', right); };
@@ -488,15 +479,37 @@ function readInput() {
   // arrows are on/off: ramp toward full lock over ~0.25 s so a quick tap is a small correction, and snap back on release
   const want = (kd('arrowright', 'd') || held.r ? 1 : 0) - (kd('arrowleft', 'a') || held.l ? 1 : 0);
   steerIn = want ? Math.max(-1, Math.min(1, steerIn + Math.sign(want - steerIn) * Math.min(Math.abs(want - steerIn), dt * 4))) : 0;
-  let sx = steerIn;
-  const brake = kd('arrowdown', 's') || held.b ? 1 : 0, hb = kd(' ') || held.d;
-  const boost = (kd('arrowup', 'w') || held.n) && nos > 0 && !brake;
-  // steering assist: aim at the road ~13 m ahead; fades out as you steer harder, off while drifting or airborne
-  const tp = nearest(me.x, me.z), q = pts[(tp.i + 8) % N], aim = Math.atan2(q.x - me.x, q.z - me.z);
-  const diff = ((aim - me.h + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
-  const help = hb || me.air ? 0 : .75 * Math.max(0, 1 - Math.abs(sx) / .5);
-  sx = Math.max(-1, Math.min(1, sx + help * Math.max(-1, Math.min(1, -diff * 2.4))));
-  return {steer: sx, gas: brake ? 0 : 1, brake, hb, nos: boost};
+  return auto(me, steerIn, dt);
+}
+// autopilot: brakes for corners, drifts when you steer hard into one, keeps you on the road. You only steer.
+const DECEL = 16, LAT = 14; // braking (m/s²) and cornering grip (m/s²) the autopilot plans with
+const AST = [.45, .9]; // weight of your steering, weight of the assist
+let DRE = .6; // a drift ends once you're this far (× half-width) from the centre line
+function auto(c, sx, dt = 1 / 60) {
+  const tp = nearest(c.x, c.z), vf = c.vf || 0;
+  // safe speed now = slowest of (corner speed + room to brake) over the next stretch of road
+  let target = 99, corner = 0;
+  for (let j = 2, look = Math.ceil((vf * vf / (2 * DECEL) + 25) / SEG); j <= look; j += 2) {
+    const cv = curv[(tp.i + j) % N], v = Math.sqrt(LAT * 12 * SEG / Math.max(.05, Math.abs(cv)));
+    target = Math.min(target, Math.sqrt(v * v + 2 * DECEL * Math.max(0, (j - 6) * SEG)));
+    if (j <= 14 && Math.abs(cv) > Math.abs(corner)) corner = cv;
+  }
+  const over = vf - target, brake = c.air || c.off ? 0 : Math.max(0, Math.min(1, (over - 1) / 4));
+  // drift: steering hard the same way the road bends, fast enough, in a real corner; dropped if the tail swings too far
+  // (once started it holds until you let go, slow down or leave the road, so it doesn't flicker)
+  const ok = !c.air && !c.off && vf > 10 && Math.abs(c.slip || 0) < 12 && tp.d < W * DRE;
+  c.hb = ok && (c.hb ? Math.abs(sx) > .3 && Math.sign(sx) === Math.sign(c.hbDir) && Math.abs(corner) > .25 : Math.abs(sx) > .6 && Math.sign(sx) === Math.sign(corner) && Math.abs(corner) > .45 && vf > 14);
+  if (!c.hb && c.hbDir) c.hbCd = .5; // short pause before the next drift can start
+  c.hbCd = Math.max(0, (c.hbCd || 0) - dt); if (c.hbCd > 0 && !c.hbDir) c.hb = false;
+  if (c.hb && !c.hbDir) c.hbDir = Math.sign(sx); if (!c.hb) c.hbDir = 0;
+  const hb = c.hb;
+  // steering assist: always aims at the road ~13 m ahead; your input is layered on top, so you shape the line but can't overshoot the bend
+  const q = pts[(tp.i + 8) % N], aim = Math.atan2(q.x - c.x, q.z - c.z);
+  const ref = hb && Math.hypot(c.vx, c.vz) > 3 ? Math.atan2(c.vx, c.vz) : c.h; // drifting: steer where the car is going, not where it points
+  const diff = ((aim - ref + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  const help = c.air ? 0 : AST[1];
+  const st = Math.max(-1, Math.min(1, sx * AST[0] + help * Math.max(-1, Math.min(1, -diff * 2.4))));
+  return {steer: st, gas: over > -1 ? 0 : 1, brake, hb, nos: (c.nosT || 0) > 0 && !brake};
 }
 const NONE = {steer: 0, gas: 0, brake: 0, hb: false, nos: false};
 
@@ -601,7 +614,7 @@ function drawConfetti(dt) {
   for (const p of conf) { p.vy = p.vy * .985 + 1100 * dt; p.vx *= .985; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt; cfx.save(); cfx.translate(p.x, p.y); cfx.rotate(p.r); cfx.fillStyle = p.c; cfx.fillRect(-5, -3, 10, 6); cfx.restore(); }
 }
 // drift scoring: points build while sliding on the road, multiplier grows the longer you hold it, banked when the slide ends
-let drift = 0, driftDur = 0, driftGrace = 0, driftTotal = 0, crashCD = 0, nos = .5, wasNos = false;
+let drift = 0, driftDur = 0, driftGrace = 0, driftTotal = 0, crashCD = 0, wasNos = false;
 const driftMult = () => 1 + Math.min(3, Math.floor(driftDur / 1.2) * .5);
 function bankDrift() { const sc = Math.round(drift * driftMult()); if (sc >= 30) { driftTotal += sc; toast('+' + sc + ' DRIFT', '#ffd43b'); sfx.bank(); } drift = driftDur = 0; }
 
@@ -616,7 +629,7 @@ function begin() {
   if (paused) setPause(false);
   $('menu').style.display = $('result').style.display = 'none';
   placeAtStart(me, lane); myTime = null; fr.fin = null; fr.drift = null; fr.gate = 0;
-  drift = driftDur = driftTotal = 0; nos = .5; lastCount = null; gates.forEach(g => g.can && (g.can.visible = true)); conf = []; cfx.clearRect(0, 0, cf.width, cf.height);
+  drift = driftDur = driftTotal = 0; me.nosT = 0; lastCount = null; gates.forEach(g => g.can && (g.can.visible = true)); conf = []; cfx.clearRect(0, 0, cf.width, cf.height);
   state = 'count'; startT = performance.now() + 3000;
 }
 function finish() {
@@ -752,7 +765,7 @@ function frame(now) {
     // a gate counts once you've crossed its line (up to ~40 m past it) while near the road, not only by its centre point
     const at = nearest(me.x, me.z), crossed = gi => (at.i - gi + N) % N <= 25 && at.d < W + 8;
     let got = false;
-    gates.forEach((gt, k) => { if (gt.can && gt.can.visible && crossed(gateIdx[k])) { gt.can.visible = false; nos = Math.min(1, nos + .35); sfx.refill(); got = true; } }); // NOS can be grabbed in any order
+    gates.forEach((gt, k) => { if (gt.can && gt.can.visible && crossed(gateIdx[k])) { gt.can.visible = false; me.nosT = 2.5; sfx.refill(); got = true; } }); // NOS can be grabbed in any order
     if (crossed(gateIdx[me.gate])) {
       gates[me.gate].pop = 1; me.gate++; pop($('gate')); flash('#ffe066', .22); buzz(20);
       if (me.gate === GATES) finish();
@@ -768,16 +781,17 @@ function frame(now) {
   engineSound(sp, sliding, me.off, inp.nos, inp.gas > 0 && !me.air);
   if (wasGas && !inp.gas && sp > 14 && state === 'race') sfx.crackle(); wasGas = inp.gas > 0;
   me.nos = inp.nos;
-  if (inp.nos) { nos = Math.max(0, nos - dt / 2.5); if (!wasNos) { sfx.nosOn(); buzz(30); } bump = Math.max(bump, .12); }
+  me.nosT = Math.max(0, me.nosT - dt);
+  if (inp.nos) { if (!wasNos) { sfx.nosOn(); buzz(30); } bump = Math.max(bump, .12); }
   wasNos = inp.nos;
-  $('nosf').style.width = nos * 100 + '%'; $('nosb').classList.toggle('on', inp.nos); $('nosb').classList.toggle('empty', nos <= 0);
+  $('nosf').style.width = me.nosT / 2.5 * 100 + '%'; $('nosb').classList.toggle('on', inp.nos); $('nosb').classList.toggle('empty', me.nosT <= 0);
   gates.forEach(g => { if (g.can) { g.can.rotation.y += dt * 2.5; g.can.position.y = 1.6 + Math.sin(performance.now() * .004) * .2; } });
   crashCD -= dt;
   if (state === 'race') {
     if (sliding && !me.off) { drift += Math.abs(me.slip) * dt * 6; driftDur += dt; driftGrace = .4; }
     else if (drift > 0 && (driftGrace -= dt) <= 0) bankDrift();
   }
-  $('dsc').style.display = drift > 0 ? 'block' : 'none';
+  $('dsc').style.display = Math.round(drift * driftMult()) > 0 ? 'block' : 'none';
   if (drift > 0) $('dsc').textContent = `DRIFT ${Math.round(drift * driftMult())}` + (driftMult() > 1 ? ` · ×${driftMult()}` : '');
   const {g: gear} = gearOf(sp);
   if (gear !== lastGear) { if (gear > lastGear && state === 'race') { sfx.shift(); pop($('kmh')); } lastGear = gear; }
@@ -829,7 +843,6 @@ function frame(now) {
   $('time').textContent = fmt(state === 'race' ? (now - startT) / 1000 : state === 'done' ? myTime : 0);
   $('gate').textContent = me.gate >= GATES ? 'FINISHED' : me.gate === GATES - 1 ? 'FINISH LINE' : `GATE ${me.gate + 1} OF ${GATES}`;
   $('kmh').textContent = Math.round(sp * 3.6);
-  $('drift').classList.toggle('on', inp.hb);
   if (conn) $('opp').textContent = fr.fin != null ? 'Friend: ' + fmt(fr.fin) : `Friend: gate ${fr.gate + 1}`;
   if (state === 'done') showResult();
   drawMap();
@@ -840,7 +853,7 @@ requestAnimationFrame(frame);
 
 // self-check: open with #test and read the console
 if (location.hash === '#test') {
-  window.dbg = {me, fr, step, held, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
+  window.dbg = {me, fr, step, held, auto, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
   const c = {x: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false};
   for (let i = 0; i < 120; i++) step(c, {steer: 0, gas: 1, brake: 0, hb: false}, 1 / 60);
   console.assert(c.z > 10 && Math.abs(c.x) < .01, 'gas drives forward', c);
