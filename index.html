@@ -116,10 +116,14 @@ const $ = id => document.getElementById(id);
 const N = 600, W = 4.3, GATES = 20, MAX = 38, PREFIX = 'dustrally-v1-';
 
 // ---------- scene ----------
-const renderer = new THREE.WebGLRenderer({antialias: true});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+// phones: lower resolution, cheaper shadows, less grass. The scene is drawn into rt (anti-aliased there),
+// so the screen itself needs no MSAA: the last pass is just one flat quad
+const MOBILE = matchMedia('(pointer: coarse)').matches;
+let PR = Math.min(devicePixelRatio, MOBILE ? 1.25 : 1.5);
+const renderer = new THREE.WebGLRenderer({antialias: false, powerPreference: 'high-performance'});
+renderer.setPixelRatio(PR);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const HORIZON = 0xcfe0ec;
@@ -130,14 +134,14 @@ scene.add(new THREE.HemisphereLight(0xbfd8f2, 0x6d6a3c, 1.25));
 // the sun follows the car, so a small shadow map stays sharp around what you see
 const SUN = new THREE.Vector3(95, 52, -55); // low afternoon sun: long tree shadows across the road
 const sun = new THREE.DirectionalLight(0xffe2b0, 3.2); sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = .05; sun.shadow.bias = -.0005;
+sun.shadow.mapSize.setScalar(MOBILE ? 1024 : 2048); sun.shadow.normalBias = .05; sun.shadow.bias = -.0005;
 Object.assign(sun.shadow.camera, {left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 320}); sun.shadow.camera.updateProjectionMatrix();
 scene.add(sun, sun.target);
 // cel shading: 3 flat light bands instead of smooth Lambert, like the reference's painted look
 const TOON = new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat); TOON.needsUpdate = true;
 const mat = (c, o) => Object.assign(new THREE.MeshToonMaterial({color: c, gradientMap: TOON, ...o}), {flatShading: true});
 // ink outlines: draw the scene off-screen, then darken pixels where depth jumps (silhouettes of trees, car, signs)
-const rt = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: 4}); rt.depthTexture = new THREE.DepthTexture(1, 1);
+const rt = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: MOBILE ? 2 : 4}); rt.depthTexture = new THREE.DepthTexture(1, 1);
 const postM = new THREE.ShaderMaterial({depthTest: false, depthWrite: false,
   uniforms: {tC: {value: rt.texture}, tD: {value: rt.depthTexture}, px: {value: new THREE.Vector2()}, ink: {value: new THREE.Color(0x1e1b18)}},
   vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }',
@@ -261,7 +265,8 @@ instModel('tree_default', half(rounds, 0), plant(5.5));
 instModel('tree_oak', half(rounds, 1), plant(7));
 instModel('plant_bushLarge', bushes, plant(6));
 const near = (lo, hi, n) => { const a = []; for (let k = 0; a.length < n && k < n * 20; k++) { const i = Math.floor(rnd() * N), p = pts[i], q = nrm(i), o = (lo + rnd() * (hi - lo)) * (rnd() < .5 ? -1 : 1), x = p.x + q.x * o, z = p.z + q.z * o, tp = trackPos(x, z); if (tp.d > lo - 1) a.push({x, z, y: terrain(x, z, tp), s: .6 + rnd() * .9, r: rnd() * 6}); } return a; };
-inst(new THREE.ConeGeometry(.07, .95, 3), mat(0xd3e0a2), near(W + 1.5, 22, 4500), t => { dummy.position.set(t.x, t.y + .35 * t.s, t.z); dummy.scale.setScalar(t.s); dummy.rotation.set(t.r * .05, t.r, 0); }, {cast: false, vary: .5});
+const grass = inst(new THREE.ConeGeometry(.07, .95, 3), mat(0xd3e0a2), near(W + 1.5, 22, 4500), t => { dummy.position.set(t.x, t.y + .35 * t.s, t.z); dummy.scale.setScalar(t.s); dummy.rotation.set(t.r * .05, t.r, 0); }, {cast: false, vary: .5});
+if (MOBILE) grass.count = 1800; // all 4500 are still generated so the seeded world (rocks after this) matches on every device
 const rocks = near(W + 3, 40, 110);
 for (const k of [0, 1]) instModel(['rock_largeA', 'rock_largeB'][k], half(rocks, k), t => { dummy.position.set(t.x, t.y - .1, t.z); dummy.scale.set(2.2 * t.s, 3 * t.s, 2.2 * t.s); dummy.rotation.y = t.r; });
 { // far mountains and clouds: drawn without fog, already tinted by distance
@@ -662,7 +667,7 @@ function drawMap() {
 
 // ---------- loop ----------
 placeAtStart(me, 0);
-let last = performance.now(), camH = me.h, bump = 0, lastGear = 0, wasGas = false;
+let shadowTick = 0, ft = 16, slowT = 0, last = performance.now(), camH = me.h, bump = 0, lastGear = 0, wasGas = false;
 const G = 22; // a bit stronger than real gravity: snappier, arcade-style jumps
 function land(gy) {
   const imp = -me.vy; me.y = gy; me.air = false; me.sync = true; if (me.su) me.su.vy -= imp * .12;
@@ -773,7 +778,11 @@ function frame(now) {
   { const cx = me.x - Math.sin(camH) * 7, cz = me.z - Math.cos(camH) * 7; camPos.lerp(new THREE.Vector3(cx, Math.max(me.y + 2.9, surface(cx, cz) + 1.3), cz), 1 - Math.exp(-10 * dt)); }
   camera.position.copy(camPos); sky.position.copy(camPos);
   if (bump > .01) { camera.position.x += (Math.random() - .5) * bump * .7; camera.position.y += (Math.random() - .5) * bump * .5; bump *= Math.exp(-7 * dt); }
-  sun.target.position.set(me.x, 0, me.z); sun.position.set(me.x + SUN.x, SUN.y, me.z + SUN.z); camera.lookAt(me.x + Math.sin(camH) * 6, 1.0 + me.y, me.z + Math.cos(camH) * 6);
+  // shadows: every frame on desktop, every 2nd frame on phones. The sun only moves on frames whose shadow map is redrawn, so shadows never slide
+  if (!MOBILE || (++shadowTick & 1)) { sun.target.position.set(me.x, 0, me.z); sun.position.set(me.x + SUN.x, SUN.y, me.z + SUN.z); renderer.shadowMap.needsUpdate = true; }
+  // too slow for ~1.5 s (under ~45 fps)? drop the resolution a step, down to 0.75x. Paused/hidden frames don't count
+  ft += (dt * 1000 - ft) * .05; slowT = ft > 22 ? slowT + dt : 0;
+  if (slowT > 1.5 && PR > .75) { PR = Math.max(.75, PR - .25); renderer.setPixelRatio(PR); resize(); slowT = 0; ft = 16; } camera.lookAt(me.x + Math.sin(camH) * 6, 1.0 + me.y, me.z + Math.cos(camH) * 6);
   camera.rotateZ(Math.max(-.05, Math.min(.05, (me.slip || 0) * .005))); // lean into drifts
 
   $('pause').style.display = state === 'race' || state === 'count' ? 'block' : 'none';
