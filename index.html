@@ -47,6 +47,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 .pop{animation:pop .35s ease-out}@keyframes pop{0%{transform:scale(1.4)}100%{transform:scale(1)}}
 #count.pop{animation:cpop .7s ease-out}@keyframes cpop{0%{transform:scale(2.4);opacity:0}25%{transform:scale(.95);opacity:1}40%{transform:scale(1)}}
 #mute{left:12px;top:calc(10px + env(safe-area-inset-top));pointer-events:auto;width:auto;min-height:36px;margin:0;padding:6px 10px;font-size:12px;font-weight:700;color:#fff}
+#fps{left:12px;top:calc(104px + env(safe-area-inset-top));padding:3px 8px;font:700 11px/1.3 ui-monospace,Menlo,monospace;color:#fff;pointer-events:none}
 #pause{left:12px;top:calc(54px + env(safe-area-inset-top));pointer-events:auto;width:auto;min-height:40px;margin:0;padding:6px 14px;font-size:15px;font-weight:900;letter-spacing:.1em;color:#fff;display:none}
 #pausep{top:50%;transform:translate(-50%,-50%);display:none;text-align:center}#pausep h2{margin:0 0 6px;font-size:30px}
 @media (max-width:400px){#time{font-size:26px}#top{padding:5px 9px}#map{width:80px;height:80px}}
@@ -60,6 +61,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 <div id="pad" class="pb" role="group" aria-label="Steer: hold left or right"><span id="pl">&#9664;</span><span id="pr">&#9654;</span></div>
 <div id="count"></div>
 <button id="mute" class="box">SOUND ON</button>
+<div id="fps" class="box">-- FPS</div>
 <button id="pause" class="box" aria-label="Pause">&#10074;&#10074;</button>
 
 <div id="menu" class="panel">
@@ -106,7 +108,7 @@ const N = 600, W = 4.3, GATES = 20, MAX = 38, PREFIX = 'dustrally-v1-';
 // phones: lower resolution, cheaper shadows, less grass. The scene is drawn into rt (anti-aliased there),
 // so the screen itself needs no MSAA: the last pass is just one flat quad
 const MOBILE = matchMedia('(pointer: coarse)').matches;
-let PR = Math.min(devicePixelRatio, MOBILE ? 1.25 : 1.5);
+let PR = Math.min(devicePixelRatio, MOBILE ? 1 : 1.5);
 const renderer = new THREE.WebGLRenderer({antialias: false, powerPreference: 'high-performance'});
 renderer.setPixelRatio(PR);
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
@@ -128,7 +130,7 @@ scene.add(sun, sun.target);
 const TOON = new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat); TOON.needsUpdate = true;
 const mat = (c, o) => Object.assign(new THREE.MeshToonMaterial({color: c, gradientMap: TOON, ...o}), {flatShading: true});
 // ink outlines: draw the scene off-screen, then darken pixels where depth jumps (silhouettes of trees, car, signs)
-const rt = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: MOBILE ? 2 : 4}); rt.depthTexture = new THREE.DepthTexture(1, 1);
+const rt = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType, samples: MOBILE ? 0 : 4}); rt.depthTexture = new THREE.DepthTexture(1, 1);
 const postM = new THREE.ShaderMaterial({depthTest: false, depthWrite: false,
   uniforms: {tC: {value: rt.texture}, tD: {value: rt.depthTexture}, px: {value: new THREE.Vector2()}, ink: {value: new THREE.Color(0x1e1b18)}},
   vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }',
@@ -199,7 +201,7 @@ function terrain(x, z, tp) {
 function surface(x, z) { const tp = trackPos(x, z); return tp.d < W + 1.4 ? roadY(tp) + .08 : terrain(x, z, tp); }
 // road surface: ambientCG Ground079S (CC0), tiled ~1.6 m along the lap (bigger tiles blur the gravel into flat tan from the chase cam). Tile length is chosen so a whole number of tiles fits the lap: no seam at the start
 const ROADTEX = await Promise.all(['road_color', 'road_normal'].map(n => new THREE.TextureLoader().loadAsync(`models/${n}.jpg`)));
-ROADTEX.forEach(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(MOBILE ? 4 : 8, renderer.capabilities.getMaxAnisotropy()); });
+ROADTEX.forEach(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(MOBILE ? 2 : 8, renderer.capabilities.getMaxAnisotropy()); });
 ROADTEX[0].colorSpace = THREE.SRGBColorSpace;
 const TILE = N * SEG / Math.round(N * SEG / 1.6);
 function ribbon(a, b, y, color, jit = .12) {
@@ -228,7 +230,7 @@ function ribbon(a, b, y, color, jit = .12) {
   // grass texture: ambientCG Ground037 (CC0, grass with earth patches), ~6 m tiles (fine lawn textures blur to flat colour from the chase cam). Its colour is divided back out (material colour = 1 / its average),
   // so the hand-made colour patches stay as they were and the texture only adds blade detail and bumps
   const [gc, gn] = await Promise.all(['grass_color', 'grass_normal'].map(n => new THREE.TextureLoader().loadAsync(`models/${n}.jpg`)));
-  for (const t of [gc, gn]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.setScalar(1700 / 6); t.anisotropy = Math.min(MOBILE ? 4 : 8, renderer.capabilities.getMaxAnisotropy()); }
+  for (const t of [gc, gn]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.setScalar(1700 / 6); t.anisotropy = Math.min(MOBILE ? 2 : 8, renderer.capabilities.getMaxAnisotropy()); }
   gc.colorSpace = THREE.SRGBColorSpace;
   const cv1 = Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d'); cv1.drawImage(gc.image, 0, 0, 1, 1);
   const avg = new THREE.Color().setRGB(...[...cv1.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => v / 255), THREE.SRGBColorSpace);
@@ -294,7 +296,7 @@ instModel('tree_oak', half(rounds, 1), plant(7), undefined, true);
 instModel('plant_bushLarge', bushes, plant(6), undefined, true);
 const near = (lo, hi, n) => { const a = []; for (let k = 0; a.length < n && k < n * 20; k++) { const i = Math.floor(rnd() * N), p = pts[i], q = nrm(i), o = (lo + rnd() * (hi - lo)) * (rnd() < .5 ? -1 : 1), x = p.x + q.x * o, z = p.z + q.z * o, tp = trackPos(x, z); if (tp.d > lo - 1) a.push({x, z, y: terrain(x, z, tp), s: .6 + rnd() * .9, r: rnd() * 6}); } return a; };
 const grass = inst(new THREE.ConeGeometry(.07, .95, 3), mat(0xd3e0a2), near(W + 1.5, 22, 4500), t => { dummy.position.set(t.x, t.y + .35 * t.s, t.z); dummy.scale.setScalar(t.s); dummy.rotation.set(t.r * .05, t.r, 0); }, {cast: false, vary: .5});
-if (MOBILE) grass.count = 1800; // all 4500 are still generated so the seeded world (rocks after this) matches on every device
+if (MOBILE) grass.count = 1200; // all 4500 are still generated so the seeded world (rocks after this) matches on every device
 const rocks = near(W + 3, 40, 110);
 // low-poly boulders: a jittered icosphere, flattened. The jitter hashes each corner's position so shared corners stay joined
 const boulder = seed => { const g = new THREE.IcosahedronGeometry(1, 1), P = g.attributes.position, h = (x, y, z) => { const v = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719 + seed) * 43758.5453; return v - Math.floor(v); };
@@ -725,7 +727,7 @@ function drawMap() {
 
 // ---------- loop ----------
 placeAtStart(me, 0);
-let shadowTick = 0, ft = 16, slowT = 0, last = performance.now(), camH = me.h, bump = 0, lastGear = 0, wasGas = false;
+let shadowTick = 0, ft = 16, slowT = 0, fpsN = 0, fpsT = 0, last = performance.now(), camH = me.h, bump = 0, lastGear = 0, wasGas = false;
 const G = 22; // a bit stronger than real gravity: snappier, arcade-style jumps
 function land(gy) {
   const imp = -me.vy; me.y = gy; me.air = false; me.sync = true; if (me.su) me.su.vy -= imp * .12;
@@ -835,11 +837,12 @@ function frame(now) {
   { const cx = me.x - Math.sin(camH) * 7, cz = me.z - Math.cos(camH) * 7; camPos.lerp(new THREE.Vector3(cx, Math.max(me.y + 2.9, surface(cx, cz) + 1.3), cz), 1 - Math.exp(-10 * dt)); }
   camera.position.copy(camPos); sky.position.copy(camPos);
   if (bump > .01) { camera.position.x += (Math.random() - .5) * bump * .7; camera.position.y += (Math.random() - .5) * bump * .5; bump *= Math.exp(-7 * dt); }
-  // shadows: every frame on desktop, every 2nd frame on phones. The sun only moves on frames whose shadow map is redrawn, so shadows never slide
-  if (!MOBILE || (++shadowTick & 1)) { sun.target.position.set(me.x, 0, me.z); sun.position.set(me.x + SUN.x, SUN.y, me.z + SUN.z); renderer.shadowMap.needsUpdate = true; }
-  // too slow for ~1.5 s (under ~45 fps)? drop the resolution a step, down to 0.75x. Paused/hidden frames don't count
-  ft += (dt * 1000 - ft) * .05; slowT = ft > 22 ? slowT + dt : 0;
-  if (slowT > 1.5 && PR > .75) { PR = Math.max(.75, PR - .25); renderer.setPixelRatio(PR); resize(); slowT = 0; ft = 16; } camera.lookAt(me.x + Math.sin(camH) * 6, 1.0 + me.y, me.z + Math.cos(camH) * 6);
+  // shadows: every frame on desktop, every 3rd frame on phones. The sun only moves on frames whose shadow map is redrawn, so shadows never slide
+  if (!MOBILE || ++shadowTick % 3 === 0) { sun.target.position.set(me.x, 0, me.z); sun.position.set(me.x + SUN.x, SUN.y, me.z + SUN.z); renderer.shadowMap.needsUpdate = true; }
+  // too slow for ~1.5 s (under ~45 fps, ~53 on phones)? drop the resolution a step, down to 0.75x (0.6x on phones). Paused/hidden frames don't count
+  ft += (dt * 1000 - ft) * .05; slowT = ft > (MOBILE ? 19 : 22) ? slowT + dt : 0;
+  fpsN++; if (now - fpsT > 500) { $('fps').textContent = `${Math.round(fpsN * 1000 / (now - fpsT))} FPS · ${PR.toFixed(2)}x`; fpsN = 0; fpsT = now; }
+  if (slowT > 1.5 && PR > (MOBILE ? .6 : .75)) { PR = Math.max(MOBILE ? .6 : .75, PR - (MOBILE ? .2 : .25)); renderer.setPixelRatio(PR); resize(); slowT = 0; ft = 16; } camera.lookAt(me.x + Math.sin(camH) * 6, 1.0 + me.y, me.z + Math.cos(camH) * 6);
   camera.rotateZ(Math.max(-.05, Math.min(.05, (me.slip || 0) * .005))); // lean into drifts
 
   $('pause').style.display = state === 'race' || state === 'count' ? 'block' : 'none';
@@ -856,7 +859,7 @@ requestAnimationFrame(frame);
 
 // self-check: open with #test and read the console
 if (location.hash === '#test') {
-  window.dbg = {me, fr, step, held, auto, crashLog, cols, W, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
+  window.dbg = {me, fr, step, held, auto, renderer, scene, sun, crashLog, cols, W, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
   const c = {x: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false};
   for (let i = 0; i < 120; i++) step(c, {steer: 0, gas: 1, brake: 0, hb: false}, 1 / 60);
   console.assert(c.z > 10 && Math.abs(c.x) < .01, 'gas drives forward', c);
