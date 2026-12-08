@@ -1,1 +1,3 @@
 Road texture: Ground 079 S from ambientCG.com, CC0 1.0 (public domain).
+
+Grass textures (grass_color.jpg, grass_normal.jpg): ambientCG Ground037, CC0 1.0 — https://ambientcg.com/view?id=Ground037
