@@ -104,7 +104,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 // models/: Kenney Nature Kit (CC0) + sedan 'Car 1' from Fab (source.glb), shrunk with gltf-transform (meshopt + webp)
 const GL = {};
-await Promise.all(['car', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_default', 'tree_oak', 'plant_bushLarge', 'rock_largeA', 'rock_largeB']
+await Promise.all(['car', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_default', 'tree_oak', 'plant_bushLarge']
   .map(n => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`models/${n}.glb`).then(g => GL[n] = g.scene)));
 const $ = id => document.getElementById(id);
 // iOS Safari ignores user-scalable=no: block double-tap zoom and pinch zoom by hand
@@ -264,6 +264,7 @@ const pines = trees.filter(t => t.t < .5), rounds = trees.filter(t => t.t >= .5 
 // one InstancedMesh per part (trunk, leaves...) of a model, flat-shaded in the model's own colours
 // reference palette: sage greens and dark bark instead of Kenney's bright teal/orange
 const RECOLOR = {leafsDark: 0x56704a, leafsGreen: 0x6f8a55, woodBarkDark: 0x4d3b2e, woodBark: 0x5e4836, grass: 0x7b9152};
+const ROCK_TINTS = [0xffffff, 0xf2e2c8, 0xd6dde6].map(c => new THREE.Color(c));
 const WIND = {value: 0}, LEAF_TINTS = [0xffffff, 0xe8f0c0, 0xc8e0d0, 0xf0e8b0].map(c => new THREE.Color(c));
 // trees bend in the wind, more towards the top; each one has its own phase
 const sway = m => { m.onBeforeCompile = sh => { sh.uniforms.uWind = WIND; sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -279,9 +280,21 @@ function instModel(name, list, f, o, tree) {
       for (let i = 0; i < y.count; i++) { const k = .5 + .65 * ((y.getY(i) - min.y) / (max.y - min.y || 1)) ** .8; c.push(k, k, k); }
       g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
     }
-    const mt = mat(RECOLOR[m.material.name] ?? m.material.color.getHex(), tree && leaf ? {vertexColors: true} : {});
-    const im = inst(g, tree ? sway(mt) : mt, list, f, o);
-    if (tree && leaf) list.forEach((t, i) => im.setColorAt(i, tint.copy(LEAF_TINTS[i % 4]).multiplyScalar(.85 + Math.random() * .3)));
+    let g2 = g;
+    if (tree === 'rock') { // grey stone, darker at the base, moss on the faces that point up
+      g2 = g.toNonIndexed(); g2.computeVertexNormals(); g2.computeBoundingBox();
+      const {min, max} = g2.boundingBox, P = g2.attributes.position, Nn = g2.attributes.normal, c = [], stone = new THREE.Color(0x9c968b), moss = new THREE.Color(0x63804a), col = new THREE.Color();
+      for (let i = 0; i < P.count; i += 3) {
+        const h = (P.getY(i) + P.getY(i + 1) + P.getY(i + 2)) / 3, k = .55 + .55 * (h - min.y) / (max.y - min.y || 1), up = Nn.getY(i);
+        col.copy(stone).lerp(moss, THREE.MathUtils.smoothstep(up, .72, .95) * (.5 + .5 * Math.random())).multiplyScalar(k * (.92 + Math.random() * .16));
+        for (let j = 0; j < 3; j++) c.push(col.r, col.g, col.b);
+      }
+      g2.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+    }
+    const mt = tree === 'rock' ? mat(0xffffff, {vertexColors: true}) : mat(RECOLOR[m.material.name] ?? m.material.color.getHex(), tree && leaf ? {vertexColors: true} : {});
+    const im = inst(g2, tree === true ? sway(mt) : mt, list, f, o);
+    if (tree === 'rock') list.forEach((t, i) => im.setColorAt(i, tint.copy(ROCK_TINTS[i % 3]).multiplyScalar(.85 + Math.random() * .3)));
+    if (tree === true && leaf) list.forEach((t, i) => im.setColorAt(i, tint.copy(LEAF_TINTS[i % 4]).multiplyScalar(.85 + Math.random() * .3)));
   });
 }
 const half = (a, k) => a.filter((_, i) => i % 2 === k), plant = (sc, sy = 1) => t => { dummy.position.set(t.x, t.y - .1, t.z); dummy.scale.set(sc * t.s, sc * sy * t.s, sc * t.s); dummy.rotation.y = t.t * 40; };
@@ -294,7 +307,12 @@ const near = (lo, hi, n) => { const a = []; for (let k = 0; a.length < n && k < 
 const grass = inst(new THREE.ConeGeometry(.07, .95, 3), mat(0xd3e0a2), near(W + 1.5, 22, 4500), t => { dummy.position.set(t.x, t.y + .35 * t.s, t.z); dummy.scale.setScalar(t.s); dummy.rotation.set(t.r * .05, t.r, 0); }, {cast: false, vary: .5});
 if (MOBILE) grass.count = 1800; // all 4500 are still generated so the seeded world (rocks after this) matches on every device
 const rocks = near(W + 3, 40, 110);
-for (const k of [0, 1]) instModel(['rock_largeA', 'rock_largeB'][k], half(rocks, k), t => { dummy.position.set(t.x, t.y - .1, t.z); dummy.scale.set(2.2 * t.s, 3 * t.s, 2.2 * t.s); dummy.rotation.y = t.r; });
+// low-poly boulders: a jittered icosphere, flattened. The jitter hashes each corner's position so shared corners stay joined
+const boulder = seed => { const g = new THREE.IcosahedronGeometry(1, 1), P = g.attributes.position, h = (x, y, z) => { const v = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719 + seed) * 43758.5453; return v - Math.floor(v); };
+  for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = .8 + .35 * h(x, y, z); P.setXYZ(i, x * k, Math.max(y * k * .85, -.25), z * k); }
+  return new THREE.Group().add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({name: 'stone'}))); };
+GL.boulderA = boulder(1); GL.boulderB = boulder(7);
+for (const k of [0, 1]) instModel(['boulderA', 'boulderB'][k], half(rocks, k), t => { dummy.position.set(t.x, t.y, t.z); dummy.scale.setScalar(1.05 * t.s); dummy.rotation.set(Math.sin(t.r * 7) * .15, t.r, Math.cos(t.r * 5) * .15); }, undefined, 'rock');
 { // far mountains and clouds: drawn without fog, already tinted by distance
   const m = []; for (let i = 0; i < 46; i++) { const a = i / 46 * Math.PI * 2 + rnd() * .1, r = 750 + rnd() * 200; m.push({x: Math.cos(a) * r, z: Math.sin(a) * r, s: 60 + rnd() * 90, r: rnd()}); }
   inst(new THREE.ConeGeometry(1, 1, 6), mat(0x8ea3b4, {fog: false}), m, t => { dummy.position.set(t.x, t.s * .45 - 20, t.z); dummy.scale.set(t.s * 1.6, t.s * 1.4, t.s * 1.6); dummy.rotation.y = t.r * 9; }, {cast: false, vary: .2});
