@@ -116,7 +116,8 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = MOBILE ? THREE.PCFS
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const HORIZON = 0xcfe0ec;
-scene.fog = new THREE.Fog(HORIZON, 70, 400);
+const FAR = MOBILE ? 300 : 400; // fog end; phones see a bit less far, so fewer chunks are drawn
+scene.fog = new THREE.Fog(HORIZON, MOBILE ? 55 : 70, FAR);
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
 const camera = new THREE.PerspectiveCamera(68, 1, 0.5, 2000);
 scene.add(new THREE.HemisphereLight(0xbfd8f2, 0x6d6a3c, 1.25));
@@ -124,7 +125,8 @@ scene.add(new THREE.HemisphereLight(0xbfd8f2, 0x6d6a3c, 1.25));
 const SUN = new THREE.Vector3(95, 52, -55); // low afternoon sun: long tree shadows across the road
 const sun = new THREE.DirectionalLight(0xffe2b0, 3.2); sun.castShadow = true;
 sun.shadow.mapSize.setScalar(MOBILE ? 1024 : 2048); sun.shadow.normalBias = .05; sun.shadow.bias = -.0005;
-Object.assign(sun.shadow.camera, {left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 320}); sun.shadow.camera.updateProjectionMatrix();
+const SH = MOBILE ? 40 : 55; // shadow area half-size (m)
+Object.assign(sun.shadow.camera, {left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 320}); sun.shadow.camera.updateProjectionMatrix();
 scene.add(sun, sun.target);
 // cel shading: 3 flat light bands instead of smooth Lambert, like the reference's painted look
 const TOON = new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat); TOON.needsUpdate = true;
@@ -262,6 +264,17 @@ const sway = m => { m.onBeforeCompile = sh => { sh.uniforms.uWind = WIND; sh.ver
     vec3 ip = instanceMatrix[3].xyz; float hh = max(position.y, 0.); hh *= hh;
     transformed.x += sin(uWind * 1.6 + ip.x * .21 + ip.z * .13) * .022 * hh;
     transformed.z += sin(uWind * 1.1 + ip.z * .17) * .016 * hh;`); }; return m; };
+// trees and rocks are split into ~160 m map chunks, so chunks behind the camera, outside the shadow area or past the fog aren't drawn
+const CHUNKS = [], CH = 160;
+function chunked(geo, m, list, f, o, color) {
+  const groups = new Map();
+  list.forEach((t, i) => { const k = Math.floor(t.x / CH) + ',' + Math.floor(t.z / CH); if (!groups.has(k)) groups.set(k, []); groups.get(k).push([t, i]); });
+  for (const g of groups.values()) {
+    const im = inst(geo, m, g.map(e => e[0]), f, o);
+    if (color) g.forEach(([t, i], j) => im.setColorAt(j, color(t, i)));
+    im.computeBoundingSphere(); CHUNKS.push(im);
+  }
+}
 function instModel(name, list, f, o, tree) {
   GL[name].updateMatrixWorld(true);
   GL[name].traverse(m => { if (!m.isMesh) return;
@@ -283,9 +296,9 @@ function instModel(name, list, f, o, tree) {
       g2.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
     }
     const mt = tree === 'rock' ? mat(0xffffff, {vertexColors: true}) : mat(RECOLOR[m.material.name] ?? m.material.color.getHex(), tree && leaf ? {vertexColors: true} : {});
-    const im = inst(g2, tree === true ? sway(mt) : mt, list, f, o);
-    if (tree === 'rock') list.forEach((t, i) => im.setColorAt(i, tint.copy(ROCK_TINTS[i % 3]).multiplyScalar(.85 + Math.random() * .3)));
-    if (tree === true && leaf) list.forEach((t, i) => im.setColorAt(i, tint.copy(LEAF_TINTS[i % 4]).multiplyScalar(.85 + Math.random() * .3)));
+    const color = tree === 'rock' ? (t, i) => tint.copy(ROCK_TINTS[i % 3]).multiplyScalar(.85 + Math.random() * .3)
+      : tree === true && leaf ? (t, i) => tint.copy(LEAF_TINTS[i % 4]).multiplyScalar(.85 + Math.random() * .3) : null;
+    chunked(g2, tree === true ? sway(mt) : mt, list, f, o, color);
   });
 }
 const half = (a, k) => a.filter((_, i) => i % 2 === k), plant = (sc, sy = 1) => t => { dummy.position.set(t.x, t.y - .1, t.z); dummy.scale.set(sc * t.s, sc * sy * t.s, sc * t.s); dummy.rotation.y = t.t * 40; };
@@ -838,6 +851,7 @@ function frame(now) {
   camera.position.copy(camPos); sky.position.copy(camPos);
   if (bump > .01) { camera.position.x += (Math.random() - .5) * bump * .7; camera.position.y += (Math.random() - .5) * bump * .5; bump *= Math.exp(-7 * dt); }
   // shadows: every frame on desktop, every 3rd frame on phones. The sun only moves on frames whose shadow map is redrawn, so shadows never slide
+  if ((shadowTick & 7) === 0) for (const c of CHUNKS) c.visible = c.boundingSphere.center.distanceToSquared(camera.position) < (FAR + 30 + c.boundingSphere.radius) ** 2; // past the fog: not drawn
   if (!MOBILE || ++shadowTick % 3 === 0) { sun.target.position.set(me.x, 0, me.z); sun.position.set(me.x + SUN.x, SUN.y, me.z + SUN.z); renderer.shadowMap.needsUpdate = true; }
   // too slow for ~1.5 s (under ~45 fps, ~53 on phones)? drop the resolution a step, down to 0.75x (0.6x on phones). Paused/hidden frames don't count
   ft += (dt * 1000 - ft) * .05; slowT = ft > (MOBILE ? 19 : 22) ? slowT + dt : 0;
@@ -859,7 +873,7 @@ requestAnimationFrame(frame);
 
 // self-check: open with #test and read the console
 if (location.hash === '#test') {
-  window.dbg = {me, fr, step, held, auto, renderer, scene, sun, crashLog, cols, W, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
+  window.dbg = {me, fr, step, held, auto, renderer, scene, sun, CHUNKS, crashLog, cols, W, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
   const c = {x: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false};
   for (let i = 0; i < 120; i++) step(c, {steer: 0, gas: 1, brake: 0, hb: false}, 1 / 60);
   console.assert(c.z > 10 && Math.abs(c.x) < .01, 'gas drives forward', c);
