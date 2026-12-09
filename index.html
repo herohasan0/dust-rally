@@ -19,6 +19,9 @@ canvas{display:block}
 #count{position:fixed;inset:0;display:none;place-items:center;font:900 110px/1 system-ui;text-shadow:0 4px 20px rgba(0,0,0,.4);pointer-events:none}
 /* touch controls: only the steer pad (bottom-right, right thumb); braking, drifting and NOS happen automatically */
 .pb{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));height:76px;margin:0;padding:0;width:auto;border-radius:14px;background:rgba(20,22,28,.55);border:2px solid rgba(255,255,255,.35);color:#fff;font:900 15px system-ui;letter-spacing:.05em;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#brk{position:fixed;left:0;top:0;bottom:0;width:50%;pointer-events:auto;touch-action:none;display:none;-webkit-tap-highlight-color:transparent}#brk.on{background:linear-gradient(90deg,rgba(255,80,60,.18),transparent 70%)}
+#brkh{position:fixed;left:14px;bottom:calc(112px + env(safe-area-inset-bottom));font:900 13px system-ui;letter-spacing:.12em;color:#fff;opacity:.55;pointer-events:none;display:none;text-shadow:0 1px 4px rgba(0,0,0,.5)}
+.chk{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600;margin:10px 0 2px;cursor:pointer}.chk input{width:22px;height:22px;min-height:0;accent-color:#c92a2a}
 #pad{right:12px;width:min(72vw,320px);display:flex;padding:0;overflow:hidden}#pad span{flex:1;display:grid;place-items:center;font-size:30px}#pad span+span{border-left:2px solid rgba(255,255,255,.25)}
 #pad span.on,.pb.on{background:rgba(255,255,255,.3)}
 .ghost{opacity:.35}
@@ -59,6 +62,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 <div id="opp" class="box"></div>
 <div id="vig"></div><div id="flash"></div><canvas id="confetti"></canvas><div id="toast"></div>
 <div id="spd" class="box"><span id="gear">GEAR 1</span><i id="rpm"><b id="rpmf"></b></i><b id="kmh">0</b><span>KM/H</span></div>
+<div id="brk" aria-label="Brake: hold the left half of the screen"></div><div id="brkh">HOLD HERE TO BRAKE</div>
 <div id="pad" class="pb" role="group" aria-label="Steer: hold left or right"><span id="pl">&#9664;</span><span id="pr">&#9654;</span></div>
 <div id="count"></div>
 <button id="mute" class="box">SOUND ON</button>
@@ -72,8 +76,9 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
   <button id="bHost">Create race &middot; get a PIN</button>
   <div class="row"><input id="pin" inputmode="numeric" maxlength="4" placeholder="PIN" aria-label="Friend's PIN"><button id="bJoin" class="alt">Join</button></div>
   <button id="bSolo" class="alt">Drive solo</button>
+  <label class="chk"><input type="checkbox" id="abrk"> Auto brake (the car slows for corners by itself)</label>
   <p id="status">Loading track…</p>
-  <p class="help">The car accelerates by itself. Hold the arrows (bottom right) to steer; slide your thumb across to switch sides. The car slows for corners by itself. Steer hard into a sharp bend to drift. Drive through a NOS sign for a boost. Keyboard: A/D or arrow keys.</p>
+  <p class="help">The car accelerates by itself. Hold the arrows (bottom right) to steer; slide your thumb across to switch sides. Hold anywhere on the left half of the screen to brake (or turn on Auto brake). Steer hard into a sharp bend to drift. Drive through a NOS sign for a boost. Keyboard: A/D or left/right to steer, S, down or space to brake.</p>
 </div>
 <div id="pausep" class="panel" role="dialog" aria-label="Paused">
   <h2>Paused</h2><p id="pNote" class="help"></p>
@@ -552,7 +557,7 @@ function step(c, inp, dt) {
 }
 
 // ---------- input ----------
-const keys = new Set(), held = {l: false, r: false};
+const keys = new Set(), held = {l: false, r: false, b: false};
 { // steer pad: which half the thumb is on decides left/right, so you can slide across without lifting
   const pad = $('pad'); let pid = null;
   const at = e => { const r = pad.getBoundingClientRect(), right = e.clientX > r.left + r.width / 2; held.l = !right; held.r = right; $('pl').classList.toggle('on', !right); $('pr').classList.toggle('on', right); };
@@ -561,6 +566,13 @@ const keys = new Set(), held = {l: false, r: false};
   pad.addEventListener('pointermove', e => { if (e.pointerId === pid) at(e); });
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(t, off); pad.oncontextmenu = e => e.preventDefault();
 }
+{ // brake zone: the whole left half of the screen; several fingers may be on it
+  const z = $('brk'), on = new Set(), upd = () => { held.b = on.size > 0; z.classList.toggle('on', held.b); if (held.b) $('brkh').style.display = 'none'; };
+  z.addEventListener('pointerdown', e => { audioOn(); on.add(e.pointerId); try { z.setPointerCapture(e.pointerId); } catch {} upd(); });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) z.addEventListener(t, e => { on.delete(e.pointerId); upd(); }); z.oncontextmenu = e => e.preventDefault();
+}
+let autoBrake = false; try { autoBrake = localStorage.getItem('dr-autobrake') === '1'; } catch {}
+$('abrk').checked = autoBrake; $('abrk').onchange = () => { autoBrake = $('abrk').checked; try { localStorage.setItem('dr-autobrake', autoBrake ? '1' : '0'); } catch {} };
 addEventListener('keydown', e => { if (e.target.tagName !== 'INPUT') keys.add(e.key.toLowerCase()); });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 let steerIn = 0, lastIn = performance.now();
@@ -569,7 +581,7 @@ function readInput() {
   // arrows are on/off: ramp toward full lock over ~0.25 s so a quick tap is a small correction, and snap back on release
   const want = (kd('arrowright', 'd') || held.r ? 1 : 0) - (kd('arrowleft', 'a') || held.l ? 1 : 0);
   steerIn = want ? Math.max(-1, Math.min(1, steerIn + Math.sign(want - steerIn) * Math.min(Math.abs(want - steerIn), dt * 4))) : 0;
-  return auto(me, steerIn, dt);
+  return auto(me, steerIn, dt, kd('s', 'arrowdown', ' ') || held.b ? 1 : 0);
 }
 // autopilot: brakes for corners, drifts when you steer hard into one, keeps you on the road. You only steer.
 const DECEL = 16, LAT = 14; // braking (m/s²) and cornering grip (m/s²) the autopilot plans with
@@ -577,7 +589,7 @@ const DECEL = 16, LAT = 14; // braking (m/s²) and cornering grip (m/s²) the au
 // how fast (m/s) your arrows slide the line, how far (m) from the centre the line can go (on the 4.3 m half-width rally road; scaled up on wider roads)
 const AST = [0, 3.5, .5, 3, 1.5, .8, 14]; // ..., look-ahead (s of travel), look-ahead cap (track samples)
 let DRE = .5; // a drift ends once you're this far (× half-width) from the centre line
-function auto(c, sx, dt = 1 / 60) {
+function auto(c, sx, dt = 1 / 60, br = 0) {
   const tp = nearest(c.x, c.z, c.ti ?? -1), vf = c.vf || 0;
   // safe speed now = slowest of (corner speed + room to brake) over the next stretch of road
   // a jump ahead steals braking room: no brakes or grip while flying (~v²/30 m of air)
@@ -590,7 +602,7 @@ function auto(c, sx, dt = 1 / 60) {
     target = Math.min(target, Math.sqrt(v * v + 2 * DECEL * Math.max(0, room)));
     if (j <= 14 && Math.abs(cv) > Math.abs(corner)) corner = cv;
   }
-  const over = vf - target, brake = c.air || c.off ? 0 : Math.max(0, Math.min(1, (over - 1) / 4));
+  const over = vf - target, brake = c.air ? 0 : autoBrake ? (c.off ? 0 : Math.max(0, Math.min(1, (over - 1) / 4))) : br; // Auto brake off: you brake (left half of the screen)
   // drift: steering hard the same way the road bends, fast enough, in a real corner; dropped if the tail swings too far
   // (once started it holds until you let go, slow down or leave the road, so it doesn't flicker)
   const ok = !c.air && !c.off && vf > 10 && Math.abs(c.slip || 0) < 12 && tp.d < W * DRE;
@@ -611,7 +623,7 @@ function auto(c, sx, dt = 1 / 60) {
   const ref = c.h + (Math.hypot(c.vx, c.vz) > 3 ? AST[2] * wrap(Math.atan2(c.vx, c.vz) - c.h) : 0); // blend of where the car points and where it's going
   const diff = wrap(aim - ref);
   const st = Math.max(-1, Math.min(1, sx * AST[0] + (c.air ? 0 : Math.max(-1, Math.min(1, -diff * AST[1])))));
-  return {steer: st, gas: over > -1 ? 0 : 1, brake, hb, nos: (c.nosT || 0) > 0 && !brake};
+  return {steer: st, gas: brake ? 0 : autoBrake ? (over > -1 ? 0 : 1) : 1, brake, hb, nos: (c.nosT || 0) > 0 && !brake};
 }
 const NONE = {steer: 0, gas: 0, brake: 0, hb: false, nos: false};
 
@@ -956,6 +968,8 @@ function frame(now) {
   camRoll += (Math.max(-.05, Math.min(.05, (me.slip || 0) * .005)) - camRoll) * (1 - Math.exp(-4 * dt)); camera.rotateZ(camRoll); // lean into drifts, smoothed
 
   $('pause').style.display = state === 'race' || state === 'count' ? 'block' : 'none';
+  $('brk').style.display = (state === 'race' || state === 'count') && !autoBrake && !paused ? 'block' : 'none';
+  if (state === 'count' && !autoBrake && !held.b) $('brkh').style.display = 'block'; else if (state !== 'race') $('brkh').style.display = 'none';
   $('time').textContent = fmt(state === 'race' ? (now - startT) / 1000 : state === 'done' ? myTime : 0);
   $('gate').textContent = me.gate >= GATES ? 'FINISHED' : me.gate === GATES - 1 ? 'FINISH LINE' : `GATE ${me.gate + 1} OF ${GATES}`;
   $('kmh').textContent = Math.round(sp * 3.6);
@@ -969,7 +983,7 @@ requestAnimationFrame(frame);
 
 // self-check: open with #test and read the console
 if (location.hash === '#test') {
-  window.dbg = {BRIDGES, LIFT, LEN, trackPos, terrain, roadY, me, fr, step, held, auto, renderer, scene, sun, camera, CHUNKS, gates, gateIdx, crashLog, cols, W, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
+  window.dbg = {set autoBrake(v) { autoBrake = v; }, BRIDGES, LIFT, LEN, trackPos, terrain, roadY, me, fr, step, held, auto, renderer, scene, sun, camera, CHUNKS, gates, gateIdx, crashLog, cols, W, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
   const c = {x: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false};
   for (let i = 0; i < 120; i++) step(c, {steer: 0, gas: 1, brake: 0, hb: false}, 1 / 60);
   console.assert(c.z > 10 && Math.abs(c.x) < .01, 'gas drives forward', c);
