@@ -27,7 +27,7 @@ canvas{display:block}
 #pad{right:12px;width:min(56vw,300px);display:flex;padding:0;overflow:hidden}#pad span{flex:1;display:grid;place-items:center;font-size:30px}#pad span+span{border-left:2px solid rgba(255,255,255,.25)}
 #pad span.on,.pb.on{background:rgba(255,255,255,.3)}
 .ghost{opacity:.35}
-.panel{position:fixed;left:50%;transform:translateX(-50%);width:min(92vw,380px);background:#fbf7ef;color:#2b2118;border-radius:14px;padding:22px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+.panel{position:fixed;left:50%;transform:translateX(-50%);width:min(94vw,400px);box-sizing:border-box;background:#fbf7ef;color:#2b2118;border-radius:14px;padding:22px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
 #menu{top:50%;transform:translate(-50%,-50%)}
 #result{bottom:calc(20px + env(safe-area-inset-bottom));display:none}
 h1{margin:0;font-size:40px;line-height:1.05;color:#c92a2a;font-style:italic;letter-spacing:-.02em}
@@ -37,7 +37,14 @@ button{width:100%;background:#c92a2a;color:#fff;margin-top:8px;cursor:pointer}
 button.alt{background:#2b2118}
 button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 .row{display:flex;gap:8px;margin-top:8px}.row input{flex:1;padding:0 14px;background:#efe6d6;color:#2b2118;font-size:20px;letter-spacing:.2em;width:0}.row button{width:auto;margin:0;padding:0 20px}
-.trk{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:700;color:#6b5a48;margin-bottom:6px}.trk select{font:600 16px system-ui;min-height:44px;border-radius:10px;border:0;background:#efe6d6;color:#2b2118;padding:0 10px}
+.trkh{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;font-weight:800;letter-spacing:.12em;color:#8a7660;margin:0 0 6px}.trkh span{letter-spacing:0;font-weight:600}
+.tracks{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -22px 8px;padding:4px 22px 10px;scrollbar-width:none;touch-action:pan-x}.tracks::-webkit-scrollbar{display:none}
+.tcard{flex:0 0 138px;scroll-snap-align:center;margin:0;min-height:0;padding:10px 10px 9px;border-radius:12px;background:#24211d;color:#f1ebe0;text-align:left;font:inherit;border:2px solid transparent;display:flex;flex-direction:column;gap:2px;box-shadow:0 4px 12px rgba(0,0,0,.18);touch-action:pan-x}
+.tcard svg{width:100%;height:78px;margin-bottom:4px}.tcard path{fill:none;stroke:#ff4d3d;stroke-width:2.4;stroke-linejoin:round;filter:drop-shadow(0 0 3px rgba(255,77,61,.55))}.tcard circle{fill:#fff}
+.tcard b{font-size:14px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tcard span{font-size:11px;color:#b9ac9a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tcard i{font-style:normal;font-size:11px;font-weight:700;color:#ffd43b;margin-top:3px}.tcard i.nb{color:#8a7f72}
+.tcard[aria-pressed=true]{border-color:#ffd43b;background:#2f2a23;box-shadow:0 0 0 3px rgba(255,212,59,.25),0 6px 16px rgba(0,0,0,.3)}
+#menu{max-height:calc(100vh - 24px);overflow-y:auto}#menu details{margin-top:10px}#menu summary{font-size:13px;font-weight:700;color:#8a7660;cursor:pointer}
 #status{min-height:1.4em;font-weight:600;color:#c92a2a;margin:12px 0 0}
 #status big{font-size:34px;letter-spacing:.15em;display:block;color:#2b2118}
 .help{font-size:13px;color:#6b5a48;margin:10px 0 0}
@@ -74,13 +81,14 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 <div id="menu" class="panel">
   <h1>Dust Rally</h1>
   <p class="sub">One thumb, one dirt road. Race a friend.</p>
-  <label class="trk">Track<select id="trk" aria-label="Track"></select></label>
+  <div class="trkh">CIRCUIT<span id="trkn"></span></div>
+  <div id="trk" class="tracks" role="group" aria-label="Choose a circuit"></div>
   <button id="bHost">Create race &middot; get a PIN</button>
   <div class="row"><input id="pin" inputmode="numeric" maxlength="4" placeholder="PIN" aria-label="Friend's PIN"><button id="bJoin" class="alt">Join</button></div>
   <button id="bSolo" class="alt">Drive solo</button>
   <label class="chk"><input type="checkbox" id="abrk"> Auto brake (the car slows for corners by itself)</label>
   <p id="status">Loading track…</p>
-  <p class="help">The car accelerates by itself. Hold the arrows (bottom right) to steer; slide your thumb across to switch sides. Hold BRAKE (bottom left; anywhere on the left half works) to brake, or turn on Auto brake. A yellow sign warns of a sharp bend ahead; red BRAKE! means brake now. Steer hard into a sharp bend to drift. Drive through a NOS sign for a boost. Keyboard: A/D or left/right to steer, S, down or space to brake.</p>
+  <details><summary>How to play</summary><p class="help">The car accelerates by itself. Hold the arrows (bottom right) to steer; slide your thumb across to switch sides. Hold BRAKE (bottom left; anywhere on the left half works) to brake, or turn on Auto brake. A yellow sign warns of a sharp bend ahead; red BRAKE! means brake now. Steer hard into a sharp bend to drift. Drive through a NOS sign for a boost. Keyboard: A/D or left/right to steer, S, down or space to brake.</p></details>
 </div>
 <div id="pausep" class="panel" role="dialog" aria-label="Paused">
   <h2>Paused</h2><p id="pNote" class="help"></p>
@@ -885,9 +893,27 @@ function drawMap() {
 }
 
 // ---------- track picker ----------
-{ const s = $('trk');
-  s.innerHTML = '<option value="">Dust Hills · original loop · 1 km</option>' + TRACKS.map(t => `<option value="${t.id}">${t.country} · ${t.name} · ${t.km} km</option>`).join('');
-  s.value = TRK ? TRK.id : ''; s.onchange = () => { status('Loading track…'); location.search = s.value ? 't=' + s.value : ''; }; }
+// a card per circuit: its outline (smoothed through the map points), flag, name, length and your best time. Tap = load it
+{ const flag = id => [...id.slice(0, 2).toUpperCase()].map(ch => String.fromCodePoint(0x1F1A5 + ch.charCodeAt(0))).join('');
+  const outline = p => { // closed Catmull-Rom through the points, as SVG cubic Béziers, fitted into 100 x 70
+    const n = p.length / 2, X = k => p[2 * ((k + n) % n)], Z = k => p[2 * ((k + n) % n) + 1], xs = [], zs = [];
+    for (let k = 0; k < n; k++) { xs.push(X(k)); zs.push(Z(k)); }
+    const mx = Math.min(...xs), mz = Math.min(...zs), sc = Math.min(92 / (Math.max(...xs) - mx), 62 / (Math.max(...zs) - mz)), ox = (100 - (Math.max(...xs) - mx) * sc) / 2, oz = (70 - (Math.max(...zs) - mz) * sc) / 2;
+    const P = k => [ox + (X(k) - mx) * sc, oz + (Z(k) - mz) * sc], f = v => v.toFixed(1);
+    let d = 'M' + P(0).map(f);
+    for (let k = 0; k < n; k++) { const [a, b, c, e] = [P(k - 1), P(k), P(k + 1), P(k + 2)]; d += `C${f(b[0] + (c[0] - a[0]) / 6)},${f(b[1] + (c[1] - a[1]) / 6)} ${f(c[0] - (e[0] - b[0]) / 6)},${f(c[1] - (e[1] - b[1]) / 6)} ${f(c[0])},${f(c[1])}`; }
+    return {d: d + 'Z', s: P(0)};
+  };
+  const dust = []; [0, 30, -25, 20, -30, 15, 35, -20, 10, -35, 25, -10].forEach((w, i) => { const a = i / 12 * Math.PI * 2, r = 120 + w; dust.push(Math.cos(a) * r * 1.3, Math.sin(a) * r); });
+  const best = id => { try { return +localStorage.getItem('dr-best' + (id ? '-' + id : '')) || 0; } catch { return 0; } };
+  const all = [{id: '', country: 'Dust Hills', name: 'Original rally loop', km: 1, p: dust, fl: '\u{1F3D4}️'}, ...TRACKS];
+  const box = $('trk'), cur = TRK ? TRK.id : '';
+  box.innerHTML = all.map(t => { const o = outline(t.p), b = best(t.id);
+    return `<button class="tcard" data-id="${t.id}" aria-pressed="${t.id === cur}" aria-label="${t.country}, ${t.name}, ${t.km} kilometres"><svg viewBox="0 0 100 70" aria-hidden="true"><path d="${o.d}"/><circle cx="${o.s[0].toFixed(1)}" cy="${o.s[1].toFixed(1)}" r="2.6"/></svg><b>${t.fl || flag(t.id)} ${t.country}</b><span>${t.name}</span><i class="${b ? '' : 'nb'}">${t.km} km${b ? ' · ' + fmt(b) : ''}</i></button>`; }).join('');
+  const sel = all.find(t => t.id === cur); $('trkn').textContent = sel.km + ' km';
+  box.onclick = e => { const c = e.target.closest('.tcard'); if (!c || c.dataset.id === cur) return; box.querySelectorAll('.tcard').forEach(x => x.setAttribute('aria-pressed', x === c)); status('Loading track…'); location.search = c.dataset.id ? 't=' + c.dataset.id : ''; };
+  requestAnimationFrame(() => { const c = box.querySelector('[aria-pressed=true]'); box.scrollLeft = c.offsetLeft - (box.clientWidth - c.offsetWidth) / 2; }); // scrollIntoView would also shift the page
+}
 status('');
 { const j = /^#join=(\d{4})$/.exec(location.hash); if (j) { history.replaceState(null, '', location.pathname + location.search); $('pin').value = j[1]; audioOn(); join(); } }
 
