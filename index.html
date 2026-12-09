@@ -50,7 +50,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 .nm{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;color:#6b5a48;margin-bottom:8px}.nm input{flex:1;min-width:0;margin:0}
 .ccard{flex:0 0 64px;height:44px;min-height:0;margin:0;padding:0;border-radius:10px;background:#efe6d6;border:2px solid transparent;display:grid;place-items:center}.ccard svg{width:54px;height:30px}
 .ccard[aria-pressed=true]{border-color:#2b2118;background:#fff;box-shadow:0 3px 10px rgba(0,0,0,.18)}
-#menu{max-height:calc(100vh - 24px);overflow-y:auto}#menu details{margin-top:10px}#menu summary{font-size:13px;font-weight:700;color:#8a7660;cursor:pointer}
+#menu{max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain}#menu,#menu *{touch-action:pan-x pan-y} /* the global touch-action:none would block scrolling the menu */#menu details{margin-top:10px}#menu summary{font-size:13px;font-weight:700;color:#8a7660;cursor:pointer}
 #status{min-height:1.4em;font-weight:600;color:#c92a2a;margin:12px 0 0}
 #status big{font-size:34px;letter-spacing:.15em;display:block;color:#2b2118}
 .help{font-size:13px;color:#6b5a48;margin:10px 0 0}
