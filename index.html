@@ -300,6 +300,18 @@ const CHUNKS = [], CH = 160;
   }
 }
 scene.add(ribbon(-W - 1.4, W + 1.4, .04, 0xa9a173, .2), ribbon(-W, W, .08, 0xf4ecdc, .08), ribbon(-1.25, -.55, .11, 0xc2ab88, .25), ribbon(.55, 1.25, .11, 0xc2ab88, .25), ribbon(-.15, .15, .1, 0xd9c39c, .2));
+{ // kerbs: red and white stripes along both edges of every corner, from a little before it to a little after
+  const inCorner = [...Array(N)].map((_, i) => Math.abs(curv[i]) > .3), on = i => { for (let k = -10; k <= 10; k++) if (inCorner[(i + k + N) % N]) return true; return false; };
+  const pos = [], col = [], red = new THREE.Color(0xd6332b), white = new THREE.Color(0xf4f1ea);
+  for (let i = 0; i < N; i++) { if (!on(i)) continue; const j = (i + 1) % N, c = Math.floor(i * SEG / 1.6) % 2 ? red : white;
+    for (const sd of [-1, 1]) {
+      const v = (k, off, up) => { const p = pts[k], n = nrm(k); return [p.x + n.x * off, hAt(k) + up - off * BANK[k], p.z + n.z * off]; };
+      const a = v(i, sd * (W - .3), .1), b = v(i, sd * (W + .9), .16), e = v(j, sd * (W - .3), .1), d = v(j, sd * (W + .9), .16);
+      (sd > 0 ? [a, b, e, b, d, e] : [a, e, b, b, e, d]).forEach(q => { pos.push(...q); col.push(c.r, c.g, c.b); });
+    } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide})); m.receiveShadow = true; scene.add(m);
+}
 
 // scenery
 const trees = [];
