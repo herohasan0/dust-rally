@@ -122,9 +122,9 @@ import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
-// models/: Kenney Nature Kit + Car Kit (CC0: car_hatch, car_truck); car_coupe: 'Generic Sport Coupe' from Fab, shrunk the same way + sedan 'Car 1' from Fab (source.glb), shrunk with gltf-transform (meshopt + webp)
+// models/: Kenney Nature Kit (CC0); cars from Fab: the sedan 'Car 1' (source.glb) and Cars 2-10 from the same pack (.fbx, converted with three.js, part colours set by hand since the textures weren't included); all shrunk with gltf-transform
 const GL = {};
-await Promise.all(['car', 'car_hatch', 'car_coupe', 'car_truck', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_default', 'tree_oak', 'plant_bushLarge']
+await Promise.all(['car', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_default', 'tree_oak', 'plant_bushLarge']
   .map(n => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`models/${n}.glb`).then(g => GL[n] = g.scene)));
 const $ = id => document.getElementById(id);
 // iOS Safari ignores user-scalable=no: block double-tap zoom and pinch zoom by hand
@@ -575,12 +575,21 @@ const PADS = OBS.filter(o => o.kind === 'pad');
 
 // ---------- cars ----------
 // the garage: model, how it's dressed, and handling (multipliers on top speed, acceleration, cornering grip; cone = speed kept after hitting a cone)
+const FAB = {paint: 'Body', tail: /^(Red|Back) light$/, wheel: /_Wheel_?$/, front: /^Front_/, flip: false, cone: .82}; // models/source: the Sedan's artist, converted from .fbx
 const CARS = [
-  {n: 'Sedan', d: 'All-rounder', gl: 'car', paint: 'Body', tail: 'Red_light', wheel: /Wheel$/, front: /^Front/, len: 4.3, flip: false, top: 1, acc: 1, grip: 1, cone: .82},
-  {n: 'Rally Hatch', d: 'Quick off the line, sticks in bends', gl: 'car_hatch', paint: 'paintGreen', tail: 'lightBack', wheel: /^wheel_/, front: /^wheel_front/, wid: 1.8, flip: true, top: .9, acc: 1.15, grip: 1.1, cone: .82},
-  {n: 'Sports Coupé', d: 'Fastest flat out, slides in bends', gl: 'car_coupe', paint: 'car-body', tail: null, wheel: /^Coupe-Wheel/, front: /^Coupe-WheelFt/, len: 4.5, flip: false, top: 1.13, acc: 1.05, grip: .92, cone: .78},
-  {n: 'Pickup', d: 'Slow to start, plows through cones', gl: 'car_truck', paint: 'paintGreen', tail: 'lightBack', wheel: /^wheel_/, front: /^wheel_front/, wid: 2, flip: true, top: 1, acc: .9, grip: .98, cone: 1},
+  {...FAB, n: 'Sedan', d: 'All-rounder', gl: 'car', tail: /^Red_light$/, len: 4.3, top: 1, acc: 1, grip: 1},
+  {...FAB, n: 'City Hatch', d: 'Quick off the line, sticks in bends', gl: 'car_city', len: 3.74, top: .9, acc: 1.15, grip: 1.1},
+  {...FAB, n: 'Sport Sedan', d: 'Eager and planted', gl: 'car_sport', len: 4.14, top: .97, acc: 1.08, grip: 1.04},
+  {...FAB, n: 'Drift Coupé', d: 'Balanced, happy sideways', gl: 'car_drift', len: 4.26, top: 1, acc: 1.04, grip: 1},
+  {...FAB, n: 'Tuner', d: 'Long legs on the straights', gl: 'car_tuner', len: 4.41, top: 1.05, acc: 1, grip: .96},
+  {...FAB, n: 'GT Sports', d: 'Quick everywhere, a bit light', gl: 'car_gt', len: 4.14, top: 1.06, acc: 1.06, grip: .95},
+  {...FAB, n: 'Super GT', d: 'Explosive launch', gl: 'car_supergt', len: 4.43, top: 1.02, acc: 1.12, grip: .94},
+  {...FAB, n: 'Hypercar', d: 'Fastest of all, a handful in bends', gl: 'car_hyper', len: 4.48, top: 1.17, acc: 1.08, grip: .86},
+  {...FAB, n: 'Pickup', d: 'Plows through cones', gl: 'car_pickup', len: 4.67, top: 1.02, acc: .95, grip: 1, cone: 1},
+  {...FAB, n: 'Wedge Truck', d: 'Electric punch, plows through cones', gl: 'car_wedge', len: 4.92, top: .96, acc: 1.12, grip: .94, cone: 1},
 ];
+// only your car loads at start; the rest load in the background (for the picker) or when picked / when a friend drives one
+const loadCar = k => GL[CARS[k].gl] ? Promise.resolve() : ((loadCar.p ??= {})[k] ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`models/${CARS[k].gl}.glb`).then(g => { GL[CARS[k].gl] = g.scene; }));
 function makeCar(paint, model = 0) {
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body); g.rotation.order = 'YXZ';
   const CM = CARS[model], src = GL[CM.gl].clone(true), wrap = new THREE.Group(), fw = [], spins = [];
@@ -599,7 +608,7 @@ function makeCar(paint, model = 0) {
   // body paint is a flat-colour texture: drop it and paint each car its own colour, with a bit of gloss
   let coat, tail; src.traverse(o => { if (!o.isMesh) return;
     if (o.material.name === CM.paint) o.material = coat ??= Object.assign(o.material.clone(), {map: null, color: new THREE.Color(paint), roughness: .38, metalness: .1});
-    if (o.material.name === CM.tail) o.material = tail ??= Object.assign(o.material.clone(), {emissive: new THREE.Color(0xff2020)}); });
+    if (CM.tail && CM.tail.test(o.material.name)) o.material = tail ??= Object.assign(o.material.clone(), {emissive: new THREE.Color(0xff2020)}); });
   tail ??= new THREE.MeshStandardMaterial(); // no separate tail-light material (the coupé's got merged when shrunk): a stand-in nobody sees
   g.traverse(o => { if (o.isMesh) o.castShadow = !MOBILE; }); // phones redraw shadows every 3rd frame: a car shadow would stutter, the blob below does the job
   const flameM = new THREE.MeshBasicMaterial({color: 0x74c0fc, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false});
@@ -613,6 +622,7 @@ function makeCar(paint, model = 0) {
 const PAINTS = [['Rally Red', 0xc92a2a], ['Ocean Blue', 0x1c7ed6], ['Racing Green', 0x2b8a3e], ['Sunburst', 0xf59f00], ['Tangerine', 0xfd7e14], ['Hot Pink', 0xe64980], ['Grape', 0x7048e8], ['Midnight', 0x25262b], ['Silver', 0xadb5bd], ['Pearl', 0xf1f3f5]];
 let paint = (() => { try { return Math.min(PAINTS.length - 1, +localStorage.getItem('dr-car') || 0); } catch { return 0; } })();
 let carModel = (() => { try { return Math.min(CARS.length - 1, +localStorage.getItem('dr-model') || 0); } catch { return 0; } })();
+await loadCar(carModel).catch(() => carModel = 0);
 const me = {x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false, gate: 0, nosT: 0, mesh: makeCar(PAINTS[paint][1], carModel)};
 function swapCar(c, model, col) { const v = c.mesh.g.visible; scene.remove(c.mesh.g); c.mesh = makeCar(col, model); c.mesh.g.visible = v; }
 
@@ -869,7 +879,7 @@ function setupConn(c) {
     else if (m.t === 'trk' && !isHost && (m.id === '' || TRACKS.some(t => t.id === m.id))) switchTrack(m.id).then(() => send({t: 'hi', trk: TRK ? TRK.id : ''})); // the host's track: switch to it, then say hi again
     else if (m.t === 'go') begin();
     else if (m.t === 'lb') gotTimes(m);
-    else if (m.t === 'car' && Number.isInteger(m.c)) { const col = m.c === PAINTS[paint][1] ? (m.c === 0x1c7ed6 ? 0xc92a2a : 0x1c7ed6) : m.c, k = CARS[m.m] ? m.m : 0; if (k !== fr.mesh.model) swapCar(fr, k, col); else fr.mesh.coat.color.set(col); } // same colour as yours: show theirs in another so you can tell them apart
+    else if (m.t === 'car' && Number.isInteger(m.c)) { const col = m.c === PAINTS[paint][1] ? (m.c === 0x1c7ed6 ? 0xc92a2a : 0x1c7ed6) : m.c, k = CARS[m.m] ? m.m : 0; if (k !== fr.mesh.model) loadCar(k).then(() => swapCar(fr, k, col)); else fr.mesh.coat.color.set(col); } // same colour as yours: show theirs in another so you can tell them apart
     else if (m.t === 's') { Object.assign(fr, {tx: m.x, tz: m.z, th: m.h, vx: m.vx, vz: m.vz, steer: m.st, gate: m.g, nos: !!m.n, ty: m.y, at: performance.now()}); }
     else if (m.t === 'fin') { fr.fin = m.time; fr.drift = m.drift; showResult(); }
   });
@@ -957,7 +967,10 @@ function drawMap() {
   const ts = new THREE.Scene(), tc = new THREE.PerspectiveCamera(26, 300 / 152, .1, 50); tc.position.set(5.6, 2.6, 6.2); tc.lookAt(0, .6, 0);
   ts.add(new THREE.HemisphereLight(0xffffff, 0x6b5a48, 2.2)); const tl = new THREE.DirectionalLight(0xffffff, 2.4); tl.position.set(4, 8, 6); ts.add(tl);
   let pics = [];
-  const shoot = () => { pics = CARS.map((_, k) => { const m = makeCar(col(), k); scene.remove(m.g); m.g.children.at(-1).visible = false; ts.add(m.g); tr.render(ts, tc); ts.remove(m.g); return tr.domElement.toDataURL(); }); };
+  const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+  const shot = k => { if (!GL[CARS[k].gl]) return BLANK; const m = makeCar(col(), k); scene.remove(m.g); m.g.children.at(-1).visible = false; ts.add(m.g); tr.render(ts, tc); ts.remove(m.g); return tr.domElement.toDataURL(); };
+  const shoot = () => { pics = CARS.map((_, k) => shot(k)); };
+  const reshoot = k => { pics[k] = shot(k); const im = document.querySelector(`.mcard[data-k="${k}"] img`); if (im) im.src = pics[k]; };
   const bar = v => `<u style="--v:${Math.round(Math.max(.08, Math.min(1, (v - .75) / .6)) * 100)}%"></u>`;
   const draw = () => {
     $('models').innerHTML = CARS.map((c, k) => `<button class="tcard mcard" data-k="${k}" aria-pressed="${k === carModel}" aria-label="${c.n}: ${c.d}"><img src="${pics[k]}" alt=""><b>${c.n}</b><span>${c.d}</span><div class="st" aria-hidden="true">Speed${bar(c.top)}Accel${bar(c.acc * .55 + .45)}Grip${bar(c.grip)}</div></button>`).join('');
@@ -966,7 +979,8 @@ function drawMap() {
   };
   const sync = () => send({t: 'car', c: col(), m: carModel});
   shoot(); draw();
-  $('models').onclick = e => { const b = e.target.closest('.mcard'); if (!b || +b.dataset.k === carModel) return; const sl = $('models').scrollLeft; carModel = +b.dataset.k; try { localStorage.setItem('dr-model', carModel); } catch {} swapCar(me, carModel, col()); draw(); $('models').scrollLeft = sl; sync(); };
+  (async () => { for (let k = 0; k < CARS.length; k++) if (!GL[CARS[k].gl]) { await loadCar(k).catch(() => {}); reshoot(k); } })(); // the rest of the garage, one by one
+  $('models').onclick = e => { const b = e.target.closest('.mcard'); if (!b || +b.dataset.k === carModel) return; const sl = $('models').scrollLeft; const k = +b.dataset.k; loadCar(k).then(() => { carModel = k; try { localStorage.setItem('dr-model', carModel); } catch {} swapCar(me, carModel, col()); draw(); $('models').scrollLeft = sl; sync(); }); };
   $('cars').onclick = e => { const b = e.target.closest('.ccard'); if (!b) return; const sl = $('models').scrollLeft, sc = $('cars').scrollLeft; paint = +b.dataset.k; try { localStorage.setItem('dr-car', paint); } catch {} me.mesh.coat.color.set(col()); shoot(); draw(); $('models').scrollLeft = sl; $('cars').scrollLeft = sc; sync(); };
 }
 // a card per circuit: its outline (smoothed through the map points), flag, name, length and your best time. Tap = load it
