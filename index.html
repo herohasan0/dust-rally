@@ -20,9 +20,11 @@ canvas{display:block}
 /* touch controls: only the steer pad (bottom-right, right thumb); braking, drifting and NOS happen automatically */
 .pb{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));height:76px;margin:0;padding:0;width:auto;border-radius:14px;background:rgba(20,22,28,.55);border:2px solid rgba(255,255,255,.35);color:#fff;font:900 15px system-ui;letter-spacing:.05em;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #brk{position:fixed;left:0;top:0;bottom:0;width:50%;pointer-events:auto;touch-action:none;display:none;-webkit-tap-highlight-color:transparent}#brk.on{background:linear-gradient(90deg,rgba(255,80,60,.18),transparent 70%)}
-#brkh{position:fixed;left:14px;bottom:calc(112px + env(safe-area-inset-bottom));font:900 13px system-ui;letter-spacing:.12em;color:#fff;opacity:.55;pointer-events:none;display:none;text-shadow:0 1px 4px rgba(0,0,0,.5)}
+#bbtn{left:12px;width:calc(44vw - 36px);max-width:220px;display:none;place-items:center;pointer-events:none;font-size:17px;letter-spacing:.1em} /* drawn only: the whole left half brakes */
+#bbtn.on{background:rgba(255,80,60,.55);border-color:#ff8787}#bbtn.urge{animation:urge .5s ease-in-out infinite alternate}@keyframes urge{to{border-color:#ff6b6b;box-shadow:0 0 18px rgba(255,80,60,.8)}}
+#warn{position:fixed;left:50%;top:calc(84px + env(safe-area-inset-top));transform:translateX(-50%);padding:6px 14px;border-radius:8px;font:900 18px/1.1 system-ui;letter-spacing:.06em;white-space:nowrap;pointer-events:none;display:none;color:#2b2118;background:#ffd43b;box-shadow:0 3px 12px rgba(0,0,0,.35)}#warn.hot{background:#e03131;color:#fff;animation:urge .3s ease-in-out infinite alternate}
 .chk{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600;margin:10px 0 2px;cursor:pointer}.chk input{width:22px;height:22px;min-height:0;accent-color:#c92a2a}
-#pad{right:12px;width:min(72vw,320px);display:flex;padding:0;overflow:hidden}#pad span{flex:1;display:grid;place-items:center;font-size:30px}#pad span+span{border-left:2px solid rgba(255,255,255,.25)}
+#pad{right:12px;width:min(56vw,300px);display:flex;padding:0;overflow:hidden}#pad span{flex:1;display:grid;place-items:center;font-size:30px}#pad span+span{border-left:2px solid rgba(255,255,255,.25)}
 #pad span.on,.pb.on{background:rgba(255,255,255,.3)}
 .ghost{opacity:.35}
 .panel{position:fixed;left:50%;transform:translateX(-50%);width:min(92vw,380px);background:#fbf7ef;color:#2b2118;border-radius:14px;padding:22px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
@@ -62,7 +64,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 <div id="opp" class="box"></div>
 <div id="vig"></div><div id="flash"></div><canvas id="confetti"></canvas><div id="toast"></div>
 <div id="spd" class="box"><span id="gear">GEAR 1</span><i id="rpm"><b id="rpmf"></b></i><b id="kmh">0</b><span>KM/H</span></div>
-<div id="brk" aria-label="Brake: hold the left half of the screen"></div><div id="brkh">HOLD HERE TO BRAKE</div>
+<div id="brk" aria-label="Brake: hold the left half of the screen"></div><div id="bbtn" class="pb" aria-hidden="true">BRAKE</div><div id="warn" role="status"></div>
 <div id="pad" class="pb" role="group" aria-label="Steer: hold left or right"><span id="pl">&#9664;</span><span id="pr">&#9654;</span></div>
 <div id="count"></div>
 <button id="mute" class="box">SOUND ON</button>
@@ -78,7 +80,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
   <button id="bSolo" class="alt">Drive solo</button>
   <label class="chk"><input type="checkbox" id="abrk"> Auto brake (the car slows for corners by itself)</label>
   <p id="status">Loading track…</p>
-  <p class="help">The car accelerates by itself. Hold the arrows (bottom right) to steer; slide your thumb across to switch sides. Hold anywhere on the left half of the screen to brake (or turn on Auto brake). Steer hard into a sharp bend to drift. Drive through a NOS sign for a boost. Keyboard: A/D or left/right to steer, S, down or space to brake.</p>
+  <p class="help">The car accelerates by itself. Hold the arrows (bottom right) to steer; slide your thumb across to switch sides. Hold BRAKE (bottom left; anywhere on the left half works) to brake, or turn on Auto brake. A yellow sign warns of a sharp bend ahead; red BRAKE! means brake now. Steer hard into a sharp bend to drift. Drive through a NOS sign for a boost. Keyboard: A/D or left/right to steer, S, down or space to brake.</p>
 </div>
 <div id="pausep" class="panel" role="dialog" aria-label="Paused">
   <h2>Paused</h2><p id="pNote" class="help"></p>
@@ -607,7 +609,7 @@ const keys = new Set(), held = {l: false, r: false, b: false};
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(t, off); pad.oncontextmenu = e => e.preventDefault();
 }
 { // brake zone: the whole left half of the screen; several fingers may be on it
-  const z = $('brk'), on = new Set(), upd = () => { held.b = on.size > 0; z.classList.toggle('on', held.b); if (held.b) $('brkh').style.display = 'none'; };
+  const z = $('brk'), on = new Set(), upd = () => { held.b = on.size > 0; z.classList.toggle('on', held.b); $('bbtn').classList.toggle('on', held.b); };
   z.addEventListener('pointerdown', e => { audioOn(); on.add(e.pointerId); try { z.setPointerCapture(e.pointerId); } catch {} upd(); });
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) z.addEventListener(t, e => { on.delete(e.pointerId); upd(); }); z.oncontextmenu = e => e.preventDefault();
 }
@@ -641,6 +643,11 @@ function auto(c, sx, dt = 1 / 60, br = 0) {
     const room = (j - 6) * SEG - (jumpAt < j ? airD : 0);
     target = Math.min(target, Math.sqrt(v * v + 2 * DECEL * Math.max(0, room)));
     if (j <= 14 && Math.abs(cv) > Math.abs(corner)) corner = cv;
+  }
+  { // what's coming in the next ~4 s: the slowest bend, where, and which way (for the on-screen warning)
+    let wv = 99, wd = 0, wc = 0;
+    for (let j = 4, look = Math.ceil(vf * 4 / SEG); j <= look; j += 3) { const cv = curv[(tp.i + j) % N], v = Math.sqrt(LAT / (1 + 2 * Math.max(0, Math.abs(cv) - .8)) * 12 * SEG / Math.max(.05, Math.abs(cv))); if (v < wv) { wv = v; wd = j * SEG; wc = cv; } }
+    c.warn = vf - target > .5 ? 2 : wv < vf - 4 ? 1 : 0; c.warnD = wd; c.warnDir = Math.sign(wc);
   }
   const over = vf - target, brake = c.air ? 0 : autoBrake ? (c.off ? 0 : Math.max(0, Math.min(1, (over - 1) / 4))) : br; // Auto brake off: you brake (left half of the screen)
   // drift: steering hard the same way the road bends, fast enough, in a real corner; dropped if the tail swings too far
@@ -885,7 +892,7 @@ status('');
 
 // ---------- loop ----------
 placeAtStart(me, 0);
-let shadowTick = 0, ft = 16, slowT = 0, fpsN = 0, fpsT = 0, last = performance.now(), camH = me.h, camRoll = 0, bump = 0, lastGear = 0, wasGas = false;
+let warnT = 0, warnL = 0, warnTxt = '', shadowTick = 0, ft = 16, slowT = 0, fpsN = 0, fpsT = 0, last = performance.now(), camH = me.h, camRoll = 0, bump = 0, lastGear = 0, wasGas = false;
 const G = 22; // a bit stronger than real gravity: snappier, arcade-style jumps
 function land(gy) {
   const imp = -me.vy; me.y = gy; me.air = false; me.sync = true; if (me.su) me.su.vy -= imp * .12;
@@ -1012,7 +1019,13 @@ function frame(now) {
 
   $('pause').style.display = state === 'race' || state === 'count' ? 'block' : 'none';
   $('brk').style.display = (state === 'race' || state === 'count') && !autoBrake && !paused ? 'block' : 'none';
-  if (state === 'count' && !autoBrake && !held.b) $('brkh').style.display = 'block'; else if (state !== 'race') $('brkh').style.display = 'none';
+  $('bbtn').style.display = $('brk').style.display === 'block' ? 'grid' : 'none';
+  { // warnings (Auto brake off): a sharp bend coming up, then BRAKE when it's time. Held briefly so they don't flicker
+    const lv = state === 'race' && !autoBrake && !me.air ? me.warn || 0 : 0;
+    if (lv) { warnT = .45; warnL = lv; } else warnT -= dt;
+    const txt = warnT <= 0 ? '' : warnL === 2 ? 'BRAKE!' : (me.warnDir > 0 ? 'SHARP RIGHT \u21b1 ' : '\u21b0 SHARP LEFT ') + Math.max(10, Math.round(me.warnD / 10) * 10) + ' m';
+    if (txt !== warnTxt) { warnTxt = txt; const w = $('warn'); w.textContent = txt; w.style.display = txt ? 'block' : 'none'; w.classList.toggle('hot', warnL === 2); $('bbtn').classList.toggle('urge', txt === 'BRAKE!'); }
+  }
   $('time').textContent = fmt(state === 'race' ? (now - startT) / 1000 : state === 'done' ? myTime : 0);
   $('gate').textContent = me.gate >= GATES ? 'FINISHED' : me.gate === GATES - 1 ? 'FINISH LINE' : `GATE ${me.gate + 1} OF ${GATES}`;
   $('kmh').textContent = Math.round(sp * 3.6);
