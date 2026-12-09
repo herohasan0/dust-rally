@@ -882,9 +882,12 @@ function join() {
   peer.on('open', () => setupConn(peer.connect(PREFIX + pin, {reliable: true})));
   peer.on('error', e => status(e.type === 'peer-unavailable' ? 'No race with that PIN' : 'Connection error: ' + e.type));
 }
-$('bHost').onclick = () => { audioOn(); host(); }; $('bJoin').onclick = () => { audioOn(); join(); };
+// a circuit is built when the page loads: starting on another one reloads onto it, then carries on (#go=solo / #go=host)
+let pickTrack = TRK ? TRK.id : '';
+const loadPicked = go => { if (pickTrack === (TRK ? TRK.id : '')) return false; status('Loading track…'); location.href = '?' + (pickTrack ? 't=' + pickTrack : '') + '#go=' + go; return true; };
+$('bHost').onclick = () => { if (loadPicked('host')) return; audioOn(); host(); }; $('bJoin').onclick = () => { audioOn(); join(); };
 $('pin').onkeydown = e => { if (e.key === 'Enter') join(); };
-$('bSolo').onclick = () => { audioOn(); resetNet(); lane = 0; begin(); };
+$('bSolo').onclick = () => { if (loadPicked('solo')) return; audioOn(); resetNet(); lane = 0; begin(); };
 $('bAgain').onclick = () => { audioOn(); send({t: 'go'}); begin(); };
 // pause: freezes the world and the clock (solo); with a friend the clock keeps running so pausing can't win a race
 let paused = 0; // performance.now() when paused, 0 while running
@@ -956,10 +959,11 @@ function drawMap() {
   box.innerHTML = all.map(t => { const o = outline(t.p), b = best(t.id);
     return `<button class="tcard" data-id="${t.id}" aria-pressed="${t.id === cur}" aria-label="${t.country}, ${t.name}, ${t.km} kilometres"><svg viewBox="0 0 100 70" aria-hidden="true"><path d="${o.d}"/><circle cx="${o.s[0].toFixed(1)}" cy="${o.s[1].toFixed(1)}" r="2.6"/></svg><b>${t.fl || flag(t.id)} ${t.country}</b><span>${t.name}</span><i class="${b ? '' : 'nb'}">${t.km} km${b ? ' · ' + fmt(b) : ''}</i></button>`; }).join('');
   const sel = all.find(t => t.id === cur); $('trkn').textContent = sel.km + ' km';
-  box.onclick = e => { const c = e.target.closest('.tcard'); if (!c || c.dataset.id === cur) return; box.querySelectorAll('.tcard').forEach(x => x.setAttribute('aria-pressed', x === c)); status('Loading track…'); location.search = c.dataset.id ? 't=' + c.dataset.id : ''; };
+  box.onclick = e => { const c = e.target.closest('.tcard'); if (!c) return; pickTrack = c.dataset.id; box.querySelectorAll('.tcard').forEach(x => x.setAttribute('aria-pressed', x === c)); $('trkn').textContent = all.find(t => t.id === pickTrack).km + ' km'; }; // just select: the track is built when you start
   requestAnimationFrame(() => { const c = box.querySelector('[aria-pressed=true]'); box.scrollLeft = c.offsetLeft - (box.clientWidth - c.offsetWidth) / 2; }); // scrollIntoView would also shift the page
 }
 status('');
+{ const g = /^#go=(solo|host)$/.exec(location.hash); if (g) { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => $(g[1] === 'solo' ? 'bSolo' : 'bHost').click(), 400); } } // a few frames first, so the camera is in place
 { const j = /^#join=(\d{4})$/.exec(location.hash); if (j) { history.replaceState(null, '', location.pathname + location.search); $('pin').value = j[1]; audioOn(); join(); } }
 
 // ---------- loop ----------
