@@ -122,9 +122,9 @@ import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
-// models/: Kenney Nature Kit + Car Kit (CC0: car_hatch, car_race, car_truck) + sedan 'Car 1' from Fab (source.glb), shrunk with gltf-transform (meshopt + webp)
+// models/: Kenney Nature Kit + Car Kit (CC0: car_hatch, car_truck); car_coupe: 'Generic Sport Coupe' from Fab, shrunk the same way + sedan 'Car 1' from Fab (source.glb), shrunk with gltf-transform (meshopt + webp)
 const GL = {};
-await Promise.all(['car', 'car_hatch', 'car_race', 'car_truck', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_default', 'tree_oak', 'plant_bushLarge']
+await Promise.all(['car', 'car_hatch', 'car_coupe', 'car_truck', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_default', 'tree_oak', 'plant_bushLarge']
   .map(n => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`models/${n}.glb`).then(g => GL[n] = g.scene)));
 const $ = id => document.getElementById(id);
 // iOS Safari ignores user-scalable=no: block double-tap zoom and pinch zoom by hand
@@ -578,7 +578,7 @@ const PADS = OBS.filter(o => o.kind === 'pad');
 const CARS = [
   {n: 'Sedan', d: 'All-rounder', gl: 'car', paint: 'Body', tail: 'Red_light', wheel: /Wheel$/, front: /^Front/, len: 4.3, flip: false, top: 1, acc: 1, grip: 1, cone: .82},
   {n: 'Rally Hatch', d: 'Quick off the line, sticks in bends', gl: 'car_hatch', paint: 'paintGreen', tail: 'lightBack', wheel: /^wheel_/, front: /^wheel_front/, wid: 1.8, flip: true, top: .9, acc: 1.15, grip: 1.1, cone: .82},
-  {n: 'Speedster', d: 'Fastest flat out, slides in bends', gl: 'car_race', paint: 'paintRed', tail: null, wheel: /^wheel_/, front: /^wheel_front/, wid: 1.9, flip: true, top: 1.13, acc: 1.05, grip: .92, cone: .78},
+  {n: 'Sports Coupé', d: 'Fastest flat out, slides in bends', gl: 'car_coupe', paint: 'car-body', tail: null, wheel: /^Coupe-Wheel/, front: /^Coupe-WheelFt/, len: 4.5, flip: false, top: 1.13, acc: 1.05, grip: .92, cone: .78},
   {n: 'Pickup', d: 'Slow to start, plows through cones', gl: 'car_truck', paint: 'paintGreen', tail: 'lightBack', wheel: /^wheel_/, front: /^wheel_front/, wid: 2, flip: true, top: 1, acc: .9, grip: .98, cone: 1},
 ];
 function makeCar(paint, model = 0) {
@@ -600,7 +600,7 @@ function makeCar(paint, model = 0) {
   let coat, tail; src.traverse(o => { if (!o.isMesh) return;
     if (o.material.name === CM.paint) o.material = coat ??= Object.assign(o.material.clone(), {map: null, color: new THREE.Color(paint), roughness: .38, metalness: .1});
     if (o.material.name === CM.tail) o.material = tail ??= Object.assign(o.material.clone(), {emissive: new THREE.Color(0xff2020)}); });
-  tail ??= new THREE.MeshStandardMaterial(); // the Speedster has no tail lights: a stand-in nobody sees
+  tail ??= new THREE.MeshStandardMaterial(); // no separate tail-light material (the coupé's got merged when shrunk): a stand-in nobody sees
   g.traverse(o => { if (o.isMesh) o.castShadow = !MOBILE; }); // phones redraw shadows every 3rd frame: a car shadow would stutter, the blob below does the job
   const flameM = new THREE.MeshBasicMaterial({color: 0x74c0fc, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false});
   const flames = [-.45, .45].map(x => { const f = new THREE.Mesh(new THREE.ConeGeometry(.17, 1, 8), flameM); f.rotation.x = -Math.PI / 2; f.position.set(x, .4, -2.6); f.visible = false; body.add(f); return f; });
