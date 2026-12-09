@@ -104,7 +104,7 @@ const $ = id => document.getElementById(id);
 { let lastTap = 0;
   document.addEventListener('touchend', e => { const t = e.timeStamp; if (t - lastTap < 400 && e.target.tagName !== 'INPUT') e.preventDefault(); lastTap = t; }, {passive: false});
   for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(ev, e => e.preventDefault(), {passive: false}); }
-const W = 4.3, GATES = 20, MAX = 38, PREFIX = 'dustrally-v1-';
+const GATES = 20, MAX = 38, PREFIX = 'dustrally-v1-';
 
 // ---------- scene ----------
 // phones: lower resolution, cheaper shadows, less grass. The scene is drawn into rt (anti-aliased there),
@@ -175,6 +175,7 @@ let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 214748364
 // tracks.json: real F1 circuit outlines at real size (github.com/bacinger/f1-circuits, MIT), metres, x = east, z = south, in race direction from the start line
 const TRACKS = await fetch('tracks.json').then(r => r.json());
 const TRK = TRACKS.find(t => t.id === new URLSearchParams(location.search).get('t')) || null; // null = the original Dust Hills loop
+const W = TRK ? 6.5 : 4.3; // road half-width: real circuits are F1-wide (13 m), the original loop is a narrow rally road
 const ctrl = [];
 if (TRK) for (let k = 0; k < TRK.p.length; k += 2) ctrl.push(new THREE.Vector3(TRK.p[k], 0, TRK.p[k + 1]));
 else [0, 30, -25, 20, -30, 15, 35, -20, 10, -35, 25, -10].forEach((w, i) => { const a = i / 12 * Math.PI * 2, r = 120 + w; ctrl.push(new THREE.Vector3(Math.cos(a) * r * 1.3, 0, Math.sin(a) * r)); });
@@ -406,13 +407,14 @@ function collide(c) {
 
 // ---------- roadside: marker posts, bend chevrons, hay bales, jump signs, spectators ----------
 const at = (i, off) => { const p = pts[i], n = nrm(i); return {i, x: p.x + n.x * off, z: p.z + n.z * off, y: hAt(i) - .3 - Math.max(-W - 5, Math.min(W + 5, off)) * BANK[i]}; };
+const offRoad = q => trackPos(q.x, q.z).d > W + 1; // street circuits run close to themselves: nothing roadside may stand on another stretch
 const faceBack = i => Math.atan2(-TAN[i].x, -TAN[i].z); // board faces oncoming cars; its +x is then the driver's right
 function boardTex(draw) { const c = document.createElement('canvas'); c.width = c.height = 128; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 const chevTex = boardTex(x => { x.fillStyle = '#ffd43b'; x.fillRect(0, 0, 128, 128); x.fillStyle = '#111'; for (const o of [18, 58]) { x.beginPath(); x.moveTo(o, 20); x.lineTo(o + 22, 20); x.lineTo(o + 52, 64); x.lineTo(o + 22, 108); x.lineTo(o, 108); x.lineTo(o + 30, 64); x.fill(); } });
 const jumpTex = boardTex(x => { x.fillStyle = '#fff'; x.fillRect(0, 0, 128, 128); x.fillStyle = '#e03131'; x.beginPath(); x.moveTo(64, 8); x.lineTo(122, 98); x.lineTo(6, 98); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.moveTo(64, 30); x.lineTo(102, 88); x.lineTo(26, 88); x.fill(); x.fillStyle = '#111'; x.font = '900 24px system-ui,sans-serif'; x.textAlign = 'center'; x.fillText('JUMP', 64, 82); x.fillRect(30, 104, 68, 16); });
 const pole = mat(0x343a40);
 { // white marker posts with red reflectors every ~17 m on both sides
-  const mk = []; for (let i = 0; i < N; i += 10) for (const s of [-1, 1]) mk.push(at(i, s * (W + 1.9)));
+  const mk = []; for (let i = 0; i < N; i += 10) for (const s of [-1, 1]) { const q = at(i, s * (W + 1.9)); if (offRoad(q)) mk.push(q); }
   inst(new THREE.BoxGeometry(.13, 1.1, .13), mat(0xf8f9fa), mk, t => dummy.position.set(t.x, t.y + .55, t.z), {vary: .05});
   inst(new THREE.BoxGeometry(.15, .2, .15), mat(0xe03131, {emissive: 0x500000}), mk, t => dummy.position.set(t.x, t.y + 1.02, t.z), {cast: false, vary: 0});
 }
@@ -421,14 +423,14 @@ const pole = mat(0x343a40);
   inst(new THREE.BoxGeometry(.8, 1, .8), mat(0xb8b2a6), pl, t => { dummy.position.set(t.x, (t.g + t.y) / 2, t.z); dummy.scale.set(1, t.y - t.g, 1); }, {vary: .05});
 }
 { // yellow chevrons on the outside of bends, pointing the way
-  const ch = []; for (let i = 0; i < N; i += 6) if (Math.abs(curv[i]) > maxC * .45) ch.push({...at(i, (curv[i] > 0 ? -1 : 1) * (W + 3)), dir: Math.sign(curv[i])});
+  const ch = []; for (let i = 0; i < N; i += 6) if (Math.abs(curv[i]) > maxC * .45 && offRoad(at(i, (curv[i] > 0 ? -1 : 1) * (W + 3)))) ch.push({...at(i, (curv[i] > 0 ? -1 : 1) * (W + 3)), dir: Math.sign(curv[i])});
   const jp = JUMPS.map(j => at((j - 26 + N) % N, W + 3)); // warning sign before each jump
   inst(new THREE.BoxGeometry(.1, 1.6, .1), pole, [...ch, ...jp], t => dummy.position.set(t.x, t.y + .8, t.z), {vary: 0});
   inst(new THREE.PlaneGeometry(1.3, 1.3), new THREE.MeshLambertMaterial({map: chevTex, side: THREE.DoubleSide}), ch, t => { dummy.position.set(t.x, t.y + 1.9, t.z); dummy.rotation.y = faceBack(t.i); dummy.scale.set(t.dir, 1, 1); }, {vary: 0});
   inst(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshLambertMaterial({map: jumpTex, side: THREE.DoubleSide}), jp, t => { dummy.position.set(t.x, t.y + 2, t.z); dummy.rotation.y = faceBack(t.i); }, {vary: 0});
 }
 { // hay bales lining the tightest bends (solid)
-  const hb = []; for (let i = 0; i < N; i += 3) if (Math.abs(curv[i]) > maxC * .7) hb.push(at(i, (curv[i] > 0 ? -1 : 1) * (W + 3.8))); // past the chevrons, with room to slide
+  const hb = []; for (let i = 0; i < N; i += 3) if (Math.abs(curv[i]) > maxC * .7 && offRoad(at(i, (curv[i] > 0 ? -1 : 1) * (W + 3.8)))) hb.push(at(i, (curv[i] > 0 ? -1 : 1) * (W + 3.8))); // past the chevrons, with room to slide
   inst(new THREE.CylinderGeometry(.62, .62, 1.4, 10), mat(0xd9b44a), hb, t => { dummy.quaternion.setFromEuler(new THREE.Euler(Math.PI / 2, Math.atan2(TAN[t.i].x, TAN[t.i].z), 0, 'YXZ')); dummy.position.set(t.x, t.y + .62, t.z); });
   for (const t of hb) addCol(t.x, t.z, .75, t.y);
 }
@@ -470,7 +472,7 @@ const gateIdx = [...Array(GATES)].map((_, k) => ((k + 1) * N / GATES) % N);
 const NOS_OFF = 1.5, NOS_HIT = 1; // can offset from the centre line (= where holding an arrow takes you), and how close (m) the car must pass (its body touches the can)
 const gates = gateIdx.map((i, k) => {
   const p = pts[i], n = nrm(i), m = mat(0xffffff), g = new THREE.Group();
-  for (const s of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(.3, 3.4, .3), m); post.position.set(n.x * s * (W + 1.8), 1.7 - s * (W + 1.8) * BANK[i], n.z * s * (W + 1.8)); post.castShadow = true; g.add(post); addCol(p.x + n.x * s * (W + 1.8), p.z + n.z * s * (W + 1.8), .25, hAt(i)); } // posts stand well clear of the road
+  for (const s of [-1, 1]) { if (!offRoad({x: p.x + n.x * s * (W + 1.8), z: p.z + n.z * s * (W + 1.8)})) continue; const post = new THREE.Mesh(new THREE.BoxGeometry(.3, 3.4, .3), m); post.position.set(n.x * s * (W + 1.8), 1.7 - s * (W + 1.8) * BANK[i], n.z * s * (W + 1.8)); post.castShadow = true; g.add(post); addCol(p.x + n.x * s * (W + 1.8), p.z + n.z * s * (W + 1.8), .25, hAt(i)); } // posts stand well clear of the road
   const ban = new THREE.Mesh(new THREE.BoxGeometry(2 * W + 3.9, .7, .15), k === GATES - 1 ? mat(0x222222) : m);
   ban.position.y = 3.4; ban.rotation.y = Math.atan2(n.x, n.z) + Math.PI / 2; ban.castShadow = true; g.add(ban);
   let can = null;
@@ -560,7 +562,7 @@ function readInput() {
 // autopilot: brakes for corners, drifts when you steer hard into one, keeps you on the road. You only steer.
 const DECEL = 16, LAT = 14; // braking (m/s²) and cornering grip (m/s²) the autopilot plans with
 // direct share of your steering, autopilot steering gain, how much it steers by travel direction vs nose,
-// how fast (m/s) your arrows slide the line, how far (m) from the centre the line can go (road half-width is 4.3 m)
+// how fast (m/s) your arrows slide the line, how far (m) from the centre the line can go (on the 4.3 m half-width rally road; scaled up on wider roads)
 const AST = [0, 3.5, .5, 3, 1.5, .8, 14]; // ..., look-ahead (s of travel), look-ahead cap (track samples)
 let DRE = .5; // a drift ends once you're this far (× half-width) from the centre line
 function auto(c, sx, dt = 1 / 60) {
@@ -587,9 +589,9 @@ function auto(c, sx, dt = 1 / 60) {
   const hb = c.hb;
   // your arrows slide the line you want across the road (it stays on the road); the autopilot steers to follow it.
   // around jumps the line is kept near the middle so you take off straight and land on the road
-  const nearJump = Math.min(...JUMPS.map(k => Math.min((k - tp.i + N) % N, (tp.i - k + N) % N))) < 30, lm = nearJump ? .5 : AST[4];
-  c.lane = Math.max(-AST[4], Math.min(AST[4], (c.lane || 0) + sx * AST[3] * dt));
-  if (Math.abs(c.lane) > lm) c.lane -= Math.sign(c.lane) * Math.min(Math.abs(c.lane) - lm, AST[3] * dt); // glide in, no swerve
+  const WK = W / 4.3, LM = AST[4] * WK, nearJump = Math.min(...JUMPS.map(k => Math.min((k - tp.i + N) % N, (tp.i - k + N) % N))) < 30, lm = nearJump ? .5 : LM;
+  c.lane = Math.max(-LM, Math.min(LM, (c.lane || 0) + sx * AST[3] * WK * dt));
+  if (Math.abs(c.lane) > lm) c.lane -= Math.sign(c.lane) * Math.min(Math.abs(c.lane) - lm, AST[3] * WK * dt); // glide in, no swerve
   if (!sx) c.lane -= Math.sign(c.lane) * Math.min(Math.abs(c.lane), .6 * dt); // eases back to the middle when you let go
   const L = Math.round(Math.max(6, Math.min(AST[6], vf * AST[5] / SEG))), ai = (tp.i + L) % N, q = pts[ai], nq = nrm(ai);
   const aim = Math.atan2(q.x + nq.x * c.lane - c.x, q.z + nq.z * c.lane - c.z);
