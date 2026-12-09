@@ -109,7 +109,7 @@ const $ = id => document.getElementById(id);
 { let lastTap = 0;
   document.addEventListener('touchend', e => { const t = e.timeStamp; if (t - lastTap < 400 && e.target.tagName !== 'INPUT') e.preventDefault(); lastTap = t; }, {passive: false});
   for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(ev, e => e.preventDefault(), {passive: false}); }
-const GATES = 20, MAX = 38, PREFIX = 'dustrally-v1-';
+const GATES = 20, PREFIX = 'dustrally-v1-';
 
 // ---------- scene ----------
 // phones: lower resolution, cheaper shadows, less grass. The scene is drawn into rt (anti-aliased there),
@@ -180,7 +180,7 @@ let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 214748364
 // tracks.json: real F1 circuit outlines at real size (github.com/bacinger/f1-circuits, MIT), metres, x = east, z = south, in race direction from the start line
 const TRACKS = await fetch('tracks.json').then(r => r.json());
 const TRK = TRACKS.find(t => t.id === new URLSearchParams(location.search).get('t')) || null; // null = the original Dust Hills loop
-const W = TRK ? 6.5 : 4.3; // road half-width: real circuits are F1-wide (13 m), the original loop is a narrow rally road
+const W = TRK ? 6.5 : 4.3, MAX = TRK ? 60 : 38, SPK = MAX / 38; // real circuits: faster car (~160 km/h flat out, ~210 with NOS) // road half-width: real circuits are F1-wide (13 m), the original loop is a narrow rally road
 const ctrl = [];
 if (TRK) for (let k = 0; k < TRK.p.length; k += 2) ctrl.push(new THREE.Vector3(TRK.p[k], 0, TRK.p[k + 1]));
 else [0, 30, -25, 20, -30, 15, 35, -20, 10, -35, 25, -10].forEach((w, i) => { const a = i / 12 * Math.PI * 2, r = 120 + w; ctrl.push(new THREE.Vector3(Math.cos(a) * r * 1.3, 0, Math.sin(a) * r)); });
@@ -504,6 +504,46 @@ const gates = gateIdx.map((i, k) => {
   g.position.set(p.x, hAt(i), p.z); scene.add(g); return {p, m, g, can, off, cy};
 });
 
+// ---------- obstacles on straights: cone rows that leave one lane open (dodge with the arrows), and boost pads ----------
+const LANE = 1.5 * W / 4.3, OBS = []; // lane centres -LANE, 0, LANE: as far as your arrows move the car
+{ let lastAt = -999, n = 0;
+  for (let i = 150; i < N - 60; i += 5) {
+    if (i - lastAt < 170) continue; // at most one every ~250 m
+    let ok = true; for (let k = -30; k <= 40 && ok; k++) if (Math.abs(curv[(i + k) % N]) > .15) ok = false;
+    if (!ok || gateIdx.some(g => Math.abs(sd(i, g)) < 45) || JUMPS.some(j => Math.abs(sd(i, j)) < 70) || DECK(i)) continue;
+    OBS.push({i, kind: n % 3 === 2 ? 'pad' : 'cones', lane: Math.floor(Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1 * 3) - 1}); lastAt = i; n++;
+  }
+}
+const CONES = [];
+for (const o of OBS) if (o.kind === 'cones') for (const row of [0, 3]) for (const l of [-1, 0, 1]) if (l !== o.lane) {
+  const q = at(o.i + row, l * LANE); CONES.push({x0: q.x, z0: q.z, y0: q.y + .68, st: 0}); // base on the road surface
+}
+const coneG = new THREE.ConeGeometry(.4, 1.1, 10).translate(0, .55, 0), coneIM = new THREE.InstancedMesh(coneG, mat(0xff6a13, {emissive: 0x401000}), Math.max(1, CONES.length));
+coneIM.castShadow = !MOBILE; coneIM.frustumCulled = false; scene.add(coneIM);
+function resetCones() { for (const c of CONES) Object.assign(c, {x: c.x0, z: c.z0, y: c.y0, vx: 0, vy: 0, vz: 0, r: 0, st: 0}); drawCones(); }
+function drawCones() { CONES.forEach((c, k) => { dummy.position.set(c.x, c.y - .3, c.z); dummy.rotation.set(c.r, c.r * .7, 0); dummy.scale.setScalar(c.st === 2 ? 0 : 1); dummy.updateMatrix(); coneIM.setMatrixAt(k, dummy.matrix); }); coneIM.instanceMatrix.needsUpdate = true; }
+// knocked cones fly off and vanish; returns true if `c` hit one (only your own car is slowed)
+function coneHits(c) {
+  let hit = false; if (c.air) return false;
+  for (const k of CONES) { if (k.st || Math.abs(k.x - c.x) > 4 || Math.abs(k.z - c.z) > 4) continue;
+    for (const o of [1.15, -1.15]) { const cx = c.x + Math.sin(c.h) * o, cz = c.z + Math.cos(c.h) * o;
+      if ((cx - k.x) ** 2 + (cz - k.z) ** 2 < 1.45 ** 2) { k.st = 1; k.t = 0; k.vx = c.vx * 1.15 + (k.x - c.x) * 4; k.vz = c.vz * 1.15 + (k.z - c.z) * 4; k.vy = 5 + Math.hypot(c.vx, c.vz) * .12; hit = true; break; } } }
+  return hit;
+}
+function flyCones(dt) { let any = false; for (const k of CONES) if (k.st === 1) { any = true; k.t += dt; k.vy -= 22 * dt; k.x += k.vx * dt; k.y += k.vy * dt; k.z += k.vz * dt; k.r += dt * 9; if (k.t > 1.6) k.st = 2; } if (any) drawCones(); }
+resetCones();
+// boost pads: yellow arrows on the road; drive over one for a short NOS burst
+const padTex = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#2b2118'; x.fillRect(0, 0, 64, 128); x.fillStyle = '#ffd43b';
+  for (const y of [8, 48, 88]) { x.beginPath(); x.moveTo(32, y); x.lineTo(58, y + 26); x.lineTo(46, y + 34); x.lineTo(32, y + 20); x.lineTo(18, y + 34); x.lineTo(6, y + 26); x.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const PADS = OBS.filter(o => o.kind === 'pad');
+{ const pos = [], uv = [], idx = [];
+  const v = (k, off) => { const p = pts[k % N], n = nrm(k % N); return [p.x + n.x * off, hAt(k % N) + .13 - off * BANK[k % N], p.z + n.z * off]; };
+  PADS.forEach((o, m) => { const c = o.lane * LANE; pos.push(...v(o.i, c - 1.1), ...v(o.i, c + 1.1), ...v(o.i + 3, c - 1.1), ...v(o.i + 3, c + 1.1)); uv.push(0, 0, 1, 0, 0, 1, 1, 1); const b = m * 4; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  const pm = new THREE.Mesh(g, new THREE.MeshBasicMaterial({map: padTex, side: THREE.DoubleSide})); scene.add(pm);
+}
+
 // ---------- cars ----------
 function makeCar(paint) {
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body); g.rotation.order = 'YXZ';
@@ -540,7 +580,7 @@ function step(c, inp, dt) {
   let a = -vf * (c.off ? 1 : .08) - Math.sign(vf) * .5 - 9.8 * (c.grade || 0); // uphill slows you, downhill speeds you up
   if (c.air) inp = {...inp, gas: 0, brake: 0, nos: false, hb: false};
   if (inp.gas > 0) a += inp.gas * 16 * (1 - Math.max(0, vf) / (inp.nos ? MAX * 1.35 : MAX));
-  if (inp.nos) a += 12 * (1 - vf / 52); // NOS: extra push and a higher top speed (~158 km/h vs ~115)
+  if (inp.nos) a += 12 * (1 - vf / (MAX * 1.37)); // NOS: extra push and a higher top speed
   if (inp.brake > 0) a -= inp.brake * (vf > 1 ? 28 : 8);
   c.vx += fx * a * dt; c.vz += fz * a * dt;
   vf = c.vx * fx + c.vz * fz;
@@ -667,8 +707,8 @@ function audioOn() { // browsers only allow sound after a tap, so every button c
   windG = gain(); noise().connect(filt('highpass', 700)).connect(windG);     // wind at speed
   nosG = gain(); noise().connect(filt('highpass', 1100)).connect(nosG);      // NOS whoosh
 }
-const GEARS = [9, 16, 23, 30, 99];
-function gearOf(sp) { const g = GEARS.findIndex(x => sp < x), lo = g ? GEARS[g - 1] : 0; return {g, frac: Math.min(1, (sp - lo) / (Math.min(GEARS[g], 40) - lo))}; }
+const GEARS = [9, 16, 23, 30, 99].map(g => g * SPK);
+function gearOf(sp) { const g = GEARS.findIndex(x => sp < x), lo = g ? GEARS[g - 1] : 0; return {g, frac: Math.min(1, (sp - lo) / (Math.min(GEARS[g], 40 * SPK) - lo))}; }
 function engineSound(sp, slide, off, boost, thr) {
   if (!ac) return;
   const t = ac.currentTime, {g, frac} = gearOf(sp), f = (150 * (1 + .42 * frac) + g * 8) * (boost ? 1.1 : 1);
@@ -744,7 +784,7 @@ function begin() {
   if (paused) setPause(false);
   $('menu').style.display = $('result').style.display = 'none';
   placeAtStart(me, lane); myTime = null; fr.fin = null; fr.drift = null; fr.gate = 0;
-  drift = driftDur = driftTotal = 0; me.nosT = 0; lastCount = null; gates.forEach(g => g.can && (g.can.visible = true)); conf = []; cfx.clearRect(0, 0, cf.width, cf.height);
+  drift = driftDur = driftTotal = 0; me.nosT = 0; lastCount = null; gates.forEach(g => g.can && (g.can.visible = true)); resetCones(); PADS.forEach(p => p.used = false); conf = []; cfx.clearRect(0, 0, cf.width, cf.height);
   state = 'count'; startT = performance.now() + 3000;
 }
 function finish() {
@@ -892,6 +932,8 @@ function frame(now) {
     const at = nearest(me.x, me.z, me.ti), crossed = gi => (at.i - gi + N) % N <= 25 && at.d < W + 8;
     // NOS: only when the car passes through the can, checked just as it crosses the line (a miss stays missed)
     const lat = trackPos(me.x, me.z, me.ti).lat;
+    PADS.forEach(p => { const k = (at.i - p.i + N) % N; if (!p.used && k <= 3 && Math.abs(lat - p.lane * LANE) < 1.4 && !me.air) { p.used = true; me.nosT = Math.max(me.nosT, 1.3); sfx.refill(); } });
+    if (coneHits(me)) { me.vx *= .82; me.vz *= .82; bump = Math.max(bump, .3); thud(5); buzz(25); if (drift > 0) { drift = driftDur = 0; sfx.lost(); } }
     gates.forEach((gt, k) => { if (gt.can && gt.can.visible && (at.i - gateIdx[k] + N) % N <= 3 && at.d < W + 8 && Math.abs(lat - gt.off) < NOS_HIT) { gt.can.visible = false; me.nosT = 2.5; sfx.refill(); } });
     if (crossed(gateIdx[me.gate])) {
       me.gate++; buzz(20);
@@ -910,6 +952,7 @@ function frame(now) {
   me.nosT = Math.max(0, me.nosT - dt);
   if (inp.nos && !wasNos) { sfx.nosOn(); buzz(30); }
   wasNos = inp.nos;
+  if (fr.mesh.g.visible) coneHits(fr); flyCones(dt);
   gates.forEach(g => { if (g.can) { g.can.rotation.y += dt * 2.5; g.can.position.y = g.cy + Math.sin(performance.now() * .004) * .2; } });
   crashCD -= dt;
   if (state === 'race') {
@@ -924,7 +967,7 @@ function frame(now) {
   if (flashA > 0) { flashA = Math.max(0, flashA - dt * 2.5); $('flash').style.opacity = flashA; }
   drawConfetti(dt); cheer(now);
   if (dt > 0) { const a = (me.vf - (me.pvf ?? me.vf)) / dt; me.pvf = me.vf; me.acc = (me.acc || 0) + (a - (me.acc || 0)) * Math.min(1, dt * 6); }
-  camera.fov += (58 + Math.min(1, sp / 38) * 16 + (inp.nos ? 10 : 0) - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix();
+  camera.fov += (58 + Math.min(1, sp / MAX) * 16 + (inp.nos ? 10 : 0) - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix();
   for (const s of dust) { if (s.life <= 0) continue; s.life -= dt * 1.1; s.material.opacity = Math.max(0, s.life * .3); s.scale.setScalar(1 + (1 - s.life) * 3); s.position.y += dt * .8; }
 
   // friend: dead-reckon from the last packet, then smooth toward it
@@ -983,7 +1026,7 @@ requestAnimationFrame(frame);
 
 // self-check: open with #test and read the console
 if (location.hash === '#test') {
-  window.dbg = {set autoBrake(v) { autoBrake = v; }, BRIDGES, LIFT, LEN, trackPos, terrain, roadY, me, fr, step, held, auto, renderer, scene, sun, camera, CHUNKS, gates, gateIdx, crashLog, cols, W, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
+  window.dbg = {OBS, CONES, PADS, coneHits, LANE, set autoBrake(v) { autoBrake = v; }, BRIDGES, LIFT, LEN, trackPos, terrain, roadY, me, fr, step, held, auto, renderer, scene, sun, camera, CHUNKS, gates, gateIdx, crashLog, cols, W, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
   const c = {x: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false};
   for (let i = 0; i < 120; i++) step(c, {steer: 0, gas: 1, brake: 0, hb: false}, 1 / 60);
   console.assert(c.z > 10 && Math.abs(c.x) < .01, 'gas drives forward', c);
