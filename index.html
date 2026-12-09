@@ -46,6 +46,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 .tcard[aria-pressed=true]{border-color:#ffd43b;background:#2f2a23;box-shadow:0 0 0 3px rgba(255,212,59,.25),0 6px 16px rgba(0,0,0,.3)}
 .cars{display:flex;gap:6px;overflow-x:auto;margin:0 -22px 14px;padding:2px 22px 6px;scrollbar-width:none}.cars::-webkit-scrollbar{display:none}
 .mcard{flex:0 0 150px;width:150px;min-width:0;overflow:hidden}.mcard img{width:100%;height:76px;object-fit:contain;margin-bottom:2px}.mcard span{white-space:normal;line-height:1.25;min-height:2.5em}.mcard .st{display:grid;grid-template-columns:auto 1fr;gap:2px 6px;align-items:center;margin-top:4px;font-size:10px;color:#b9ac9a}.mcard .st u{height:5px;border-radius:3px;background:#3d3730;overflow:hidden}.mcard .st u::after{content:'';display:block;height:100%;width:var(--v);background:#ffd43b;border-radius:3px}
+.lb{list-style:none;margin:0 0 14px;padding:6px 10px;border-radius:10px;background:#efe6d6;font-size:14px;counter-reset:r}.lb li{display:flex;gap:8px;padding:3px 0;counter-increment:r}.lb li::before{content:counter(r);width:18px;font-weight:800;color:#8a7660}.lb li b{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lb li span{font-variant-numeric:tabular-nums;font-weight:700}.lb li.me{color:#c92a2a}.lb li.none{color:#8a7660;font-size:13px}.lb li.none::before{content:none}
+.nm{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;color:#6b5a48;margin-bottom:8px}.nm input{flex:1;min-width:0;margin:0}
 .ccard{flex:0 0 64px;height:44px;min-height:0;margin:0;padding:0;border-radius:10px;background:#efe6d6;border:2px solid transparent;display:grid;place-items:center}.ccard svg{width:54px;height:30px}
 .ccard[aria-pressed=true]{border-color:#2b2118;background:#fff;box-shadow:0 3px 10px rgba(0,0,0,.18)}
 #menu{max-height:calc(100vh - 24px);overflow-y:auto}#menu details{margin-top:10px}#menu summary{font-size:13px;font-weight:700;color:#8a7660;cursor:pointer}
@@ -87,9 +89,12 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
   <p class="sub">One thumb, one dirt road. Race a friend.</p>
   <div class="trkh">CIRCUIT<span id="trkn"></span></div>
   <div id="trk" class="tracks" role="group" aria-label="Choose a circuit"></div>
+  <div class="trkh">BEST TIMES<span id="lbt"></span></div>
+  <ol id="lb" class="lb" aria-label="Best times on this circuit"></ol>
   <div class="trkh">CAR<span id="carn"></span></div>
   <div id="models" class="tracks" role="group" aria-label="Choose your car"></div>
   <div id="cars" class="cars" role="group" aria-label="Choose your car colour"></div>
+  <label class="nm">Your name<input id="nm" maxlength="14" autocomplete="nickname" placeholder="Player"></label>
   <button id="bHost">Create race &middot; get a PIN</button>
   <div class="row"><input id="pin" inputmode="numeric" maxlength="4" placeholder="PIN" aria-label="Friend's PIN"><button id="bJoin" class="alt">Join</button></div>
   <button id="bSolo" class="alt">Drive solo</button>
@@ -840,7 +845,7 @@ function finish() {
   myTime = (performance.now() - startT) / 1000; state = 'done'; if (drift > 0) bankDrift();
   try { const bk = 'dr-best' + (TRK ? '-' + TRK.id : ''); best = +localStorage.getItem(bk) || 0; newBest = !best || myTime < best; if (newBest) localStorage.setItem(bk, myTime); } catch {}
   sfx.finish(); confetti(); flash('#fff', .5); buzz([60, 40, 120]); toast(newBest ? 'NEW BEST!' : 'FINISH!', newBest ? '#ffd43b' : '#fff');
-  send({t: 'fin', time: myTime, drift: driftTotal}); showResult();
+  send({t: 'fin', time: myTime, drift: driftTotal}); sendTimes(); renderBoard(); showResult();
 }
 function showResult() {
   if (state !== 'done') return;
@@ -858,11 +863,12 @@ function send(m) { if (conn && conn.open) conn.send(m); }
 function resetNet() { if (peer) peer.destroy(); peer = conn = null; fr.mesh.g.visible = false; $('opp').style.display = 'none'; }
 function setupConn(c) {
   conn = c;
-  c.on('open', () => { status('Connected!'); fr.mesh.g.visible = true; $('opp').style.display = 'block'; send({t: 'car', c: PAINTS[paint][1], m: carModel}); if (!isHost) send({t: 'hi', trk: TRK ? TRK.id : ''}); });
+  c.on('open', () => { status('Connected!'); fr.mesh.g.visible = true; $('opp').style.display = 'block'; send({t: 'car', c: PAINTS[paint][1], m: carModel}); sendTimes(); if (!isHost) send({t: 'hi', trk: TRK ? TRK.id : ''}); });
   c.on('data', m => {
     if (m.t === 'hi' && isHost) { if (m.trk === (TRK ? TRK.id : '')) { send({t: 'go'}); begin(); } else { send({t: 'trk', id: TRK ? TRK.id : ''}); status('Your friend is loading the track…'); } } // they switch, then say hi again
     else if (m.t === 'trk' && !isHost && (m.id === '' || TRACKS.some(t => t.id === m.id))) switchTrack(m.id).then(() => send({t: 'hi', trk: TRK ? TRK.id : ''})); // the host's track: switch to it, then say hi again
     else if (m.t === 'go') begin();
+    else if (m.t === 'lb') gotTimes(m);
     else if (m.t === 'car' && Number.isInteger(m.c)) { const col = m.c === PAINTS[paint][1] ? (m.c === 0x1c7ed6 ? 0xc92a2a : 0x1c7ed6) : m.c, k = CARS[m.m] ? m.m : 0; if (k !== fr.mesh.model) swapCar(fr, k, col); else fr.mesh.coat.color.set(col); } // same colour as yours: show theirs in another so you can tell them apart
     else if (m.t === 's') { Object.assign(fr, {tx: m.x, tz: m.z, th: m.h, vx: m.vx, vz: m.vz, steer: m.st, gate: m.g, nos: !!m.n, ty: m.y, at: performance.now()}); }
     else if (m.t === 'fin') { fr.fin = m.time; fr.drift = m.drift; showResult(); }
@@ -903,7 +909,7 @@ function switchTrack(id) {
     placeAtStart(me, 0); camPos.set(me.x - Math.sin(me.h) * 9, me.y + 5, me.z - Math.cos(me.h) * 9); camH = me.h;
     if (window.dbg) Object.assign(window.dbg, {OBS, CONES, PADS, coneHits, LANE, BRIDGES, LIFT, LEN, trackPos, terrain, roadY, CHUNKS, gates, gateIdx, cols, W, pts, nearest, collide, rocks, JUMPS, hAt, curv});
     history.replaceState(null, '', location.pathname + (id ? '?t=' + id : '')); // a refresh stays on this circuit
-    pickTrack = id; status(''); switching = null;
+    pickTrack = id; status(''); switching = null; renderBoard();
     document.querySelectorAll('#trk .tcard').forEach(x => x.setAttribute('aria-pressed', x.dataset.id === id)); $('trkn').textContent = (TRK ? TRK.km : 1) + ' km'; // a friend's track shows as picked
   })();
 }
@@ -985,6 +991,37 @@ function drawMap() {
   requestAnimationFrame(() => { const c = box.querySelector('[aria-pressed=true]'); box.scrollLeft = c.offsetLeft - (box.clientWidth - c.offsetWidth) / 2; }); // scrollIntoView would also shift the page
 }
 status('');
+// friends leaderboard: when you race someone, your games swap names and best times on every circuit; kept on this phone
+const myId = (() => { try { let v = localStorage.getItem('dr-pid'); if (!v) localStorage.setItem('dr-pid', v = Math.random().toString(36).slice(2, 10)); return v; } catch { return 'me'; } })();
+const myName = () => ($('nm').value.trim() || 'Player').slice(0, 14);
+try { $('nm').value = localStorage.getItem('dr-name') || ''; } catch {}
+$('nm').onchange = () => { try { localStorage.setItem('dr-name', $('nm').value.trim().slice(0, 14)); } catch {} renderBoard(); };
+const bestOf = id => { try { return +localStorage.getItem('dr-best' + (id ? '-' + id : '')) || 0; } catch { return 0; } };
+const loadFriends = () => { try { return JSON.parse(localStorage.getItem('dr-board') || '{}'); } catch { return {}; } };
+const myTimes = () => Object.fromEntries(['', ...TRACKS.map(t => t.id)].map(id => [id, bestOf(id)]).filter(([, v]) => v));
+function sendTimes() { send({t: 'lb', pid: myId, name: myName(), times: myTimes()}); }
+function gotTimes(m) { // from the other phone: check it before keeping it
+  if (typeof m.pid !== 'string' || m.pid === myId || !/^[a-z0-9]{1,12}$/.test(m.pid) || typeof m.times !== 'object' || !m.times) return;
+  const ids = new Set(['', ...TRACKS.map(t => t.id)]), times = {};
+  for (const [id, v] of Object.entries(m.times)) if (ids.has(id) && Number.isFinite(v) && v > 10 && v < 3600) times[id] = v;
+  const fs = loadFriends(), old = fs[m.pid]?.times || {};
+  for (const id in old) if (!(id in times) || old[id] < times[id]) times[id] = old[id]; // keep their fastest ever
+  fs[m.pid] = {name: String(m.name || 'Friend').slice(0, 14), times};
+  try { localStorage.setItem('dr-board', JSON.stringify(fs)); } catch {}
+  renderBoard();
+}
+function renderBoard() {
+  const id = pickTrack, rows = Object.values(loadFriends()).filter(f => f.times[id]).map(f => ({n: f.name, t: f.times[id]}));
+  if (bestOf(id)) rows.push({n: myName() + ' (you)', t: bestOf(id), me: true});
+  rows.sort((a, b) => a.t - b.t);
+  const lb = $('lb'); lb.replaceChildren(); // names come from other phones: set as text, never as HTML
+  for (const r of rows.slice(0, 8)) { const li = document.createElement('li'), b = document.createElement('b'), sp = document.createElement('span'); b.textContent = r.n; sp.textContent = fmt(r.t); li.append(b, sp); if (r.me) li.className = 'me'; lb.append(li); }
+  if (!rows.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'No times yet. Finish a lap, and race friends to see theirs here.'; lb.append(li); }
+  $('lbt').textContent = id ? TRACKS.find(t => t.id === id).country : 'Dust Hills';
+  const card = document.querySelector(`#trk .tcard[data-id="${id}"] i`), b = bestOf(id); // your best on the card, now that tracks change without a reload
+  if (card) { card.textContent = (id ? TRACKS.find(t => t.id === id).km : 1) + ' km' + (b ? ' · ' + fmt(b) : ''); card.className = b ? '' : 'nb'; }
+}
+renderBoard(); $('trk').addEventListener('click', renderBoard);
 { const g = /^#go=(solo|host)$/.exec(location.hash); if (g) { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => $(g[1] === 'solo' ? 'bSolo' : 'bHost').click(), 400); } } // a few frames first, so the camera is in place
 { const j = /^#join=(\d{4})$/.exec(location.hash); if (j) { history.replaceState(null, '', location.pathname + location.search); $('pin').value = j[1]; audioOn(); join(); } }
 
