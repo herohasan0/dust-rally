@@ -45,6 +45,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
 .tcard i{font-style:normal;font-size:11px;font-weight:700;color:#ffd43b;margin-top:3px}.tcard i.nb{color:#8a7f72}
 .tcard[aria-pressed=true]{border-color:#ffd43b;background:#2f2a23;box-shadow:0 0 0 3px rgba(255,212,59,.25),0 6px 16px rgba(0,0,0,.3)}
 .cars{display:flex;gap:6px;overflow-x:auto;margin:0 -22px 14px;padding:2px 22px 6px;scrollbar-width:none}.cars::-webkit-scrollbar{display:none}
+.mcard{flex:0 0 150px;width:150px;min-width:0;overflow:hidden}.mcard img{width:100%;height:76px;object-fit:contain;margin-bottom:2px}.mcard span{white-space:normal;line-height:1.25;min-height:2.5em}.mcard .st{display:grid;grid-template-columns:auto 1fr;gap:2px 6px;align-items:center;margin-top:4px;font-size:10px;color:#b9ac9a}.mcard .st u{height:5px;border-radius:3px;background:#3d3730;overflow:hidden}.mcard .st u::after{content:'';display:block;height:100%;width:var(--v);background:#ffd43b;border-radius:3px}
 .ccard{flex:0 0 64px;height:44px;min-height:0;margin:0;padding:0;border-radius:10px;background:#efe6d6;border:2px solid transparent;display:grid;place-items:center}.ccard svg{width:54px;height:30px}
 .ccard[aria-pressed=true]{border-color:#2b2118;background:#fff;box-shadow:0 3px 10px rgba(0,0,0,.18)}
 #menu{max-height:calc(100vh - 24px);overflow-y:auto}#menu details{margin-top:10px}#menu summary{font-size:13px;font-weight:700;color:#8a7660;cursor:pointer}
@@ -87,6 +88,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #f59f00}
   <div class="trkh">CIRCUIT<span id="trkn"></span></div>
   <div id="trk" class="tracks" role="group" aria-label="Choose a circuit"></div>
   <div class="trkh">CAR<span id="carn"></span></div>
+  <div id="models" class="tracks" role="group" aria-label="Choose your car"></div>
   <div id="cars" class="cars" role="group" aria-label="Choose your car colour"></div>
   <button id="bHost">Create race &middot; get a PIN</button>
   <div class="row"><input id="pin" inputmode="numeric" maxlength="4" placeholder="PIN" aria-label="Friend's PIN"><button id="bJoin" class="alt">Join</button></div>
@@ -115,9 +117,9 @@ import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
-// models/: Kenney Nature Kit (CC0) + sedan 'Car 1' from Fab (source.glb), shrunk with gltf-transform (meshopt + webp)
+// models/: Kenney Nature Kit + Car Kit (CC0: car_hatch, car_race, car_truck) + sedan 'Car 1' from Fab (source.glb), shrunk with gltf-transform (meshopt + webp)
 const GL = {};
-await Promise.all(['car', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_default', 'tree_oak', 'plant_bushLarge']
+await Promise.all(['car', 'car_hatch', 'car_race', 'car_truck', 'tree_pineTallA_detailed', 'tree_pineRoundC', 'tree_default', 'tree_oak', 'plant_bushLarge']
   .map(n => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`models/${n}.glb`).then(g => GL[n] = g.scene)));
 const $ = id => document.getElementById(id);
 // iOS Safari ignores user-scalable=no: block double-tap zoom and pinch zoom by hand
@@ -560,34 +562,48 @@ const PADS = OBS.filter(o => o.kind === 'pad');
 }
 
 // ---------- cars ----------
-function makeCar(paint) {
+// the garage: model, how it's dressed, and handling (multipliers on top speed, acceleration, cornering grip; cone = speed kept after hitting a cone)
+const CARS = [
+  {n: 'Sedan', d: 'All-rounder', gl: 'car', paint: 'Body', tail: 'Red_light', wheel: /Wheel$/, front: /^Front/, len: 4.3, flip: false, top: 1, acc: 1, grip: 1, cone: .82},
+  {n: 'Rally Hatch', d: 'Quick off the line, sticks in bends', gl: 'car_hatch', paint: 'paintGreen', tail: 'lightBack', wheel: /^wheel_/, front: /^wheel_front/, wid: 1.8, flip: true, top: .9, acc: 1.15, grip: 1.1, cone: .82},
+  {n: 'Speedster', d: 'Fastest flat out, slides in bends', gl: 'car_race', paint: 'paintRed', tail: null, wheel: /^wheel_/, front: /^wheel_front/, wid: 1.9, flip: true, top: 1.13, acc: 1.05, grip: .92, cone: .78},
+  {n: 'Pickup', d: 'Slow to start, plows through cones', gl: 'car_truck', paint: 'paintGreen', tail: 'lightBack', wheel: /^wheel_/, front: /^wheel_front/, wid: 2, flip: true, top: 1, acc: .9, grip: .98, cone: 1},
+];
+function makeCar(paint, model = 0) {
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body); g.rotation.order = 'YXZ';
-  const K = .82, fw = [], spins = [], src = GL.car.clone(true), wrap = new THREE.Group(); wrap.scale.setScalar(K); wrap.add(src); body.add(wrap); // 5.2 m model -> 4.3 m
+  const CM = CARS[model], src = GL[CM.gl].clone(true), wrap = new THREE.Group(), fw = [], spins = [];
+  if (CM.flip) src.rotation.y = Math.PI; // Kenney cars face -z, ours +z
+  const bb = new THREE.Box3().setFromObject(src), K = CM.len ? CM.len / (bb.max.z - bb.min.z) : CM.wid / (bb.max.x - bb.min.x), len = (bb.max.z - bb.min.z) * K; // to real size: Kenney's cars are stubby toys, so they go by width
+  src.position.y = -bb.min.y; wrap.scale.setScalar(K); wrap.add(src); body.add(wrap);
   g.updateMatrixWorld(true);
-  const wheels = []; src.traverse(o => { if (/Wheel$/.test(o.name)) wheels.push(o); });
+  const wheels = []; src.traverse(o => { if (CM.wheel.test(o.name)) wheels.push(o); });
   for (const w of wheels) { // re-parent each wheel under a pivot at its own centre, so it spins (and steers) about its axle
     const c = new THREE.Box3().setFromObject(w).getCenter(new THREE.Vector3()).divideScalar(K);
     const piv = new THREE.Group(), spin = new THREE.Group(), inner = new THREE.Group();
     piv.scale.setScalar(K); piv.add(spin); spin.add(inner); g.add(piv); g.updateMatrixWorld(true);
     inner.attach(w); inner.position.copy(c).negate(); piv.position.copy(c).multiplyScalar(K);
-    spins.push(spin); if (/^Front/.test(w.name)) fw.push(piv);
+    spins.push(spin); if (CM.front.test(w.name)) fw.push(piv);
   }
   // body paint is a flat-colour texture: drop it and paint each car its own colour, with a bit of gloss
   let coat, tail; src.traverse(o => { if (!o.isMesh) return;
-    if (o.material.name === 'Body') o.material = coat ??= Object.assign(o.material.clone(), {map: null, color: new THREE.Color(paint), roughness: .38, metalness: .1});
-    if (o.material.name === 'Red_light') o.material = tail ??= o.material.clone(); });
+    if (o.material.name === CM.paint) o.material = coat ??= Object.assign(o.material.clone(), {map: null, color: new THREE.Color(paint), roughness: .38, metalness: .1});
+    if (o.material.name === CM.tail) o.material = tail ??= Object.assign(o.material.clone(), {emissive: new THREE.Color(0xff2020)}); });
+  tail ??= new THREE.MeshStandardMaterial(); // the Speedster has no tail lights: a stand-in nobody sees
   g.traverse(o => { if (o.isMesh) o.castShadow = !MOBILE; }); // phones redraw shadows every 3rd frame: a car shadow would stutter, the blob below does the job
   const flameM = new THREE.MeshBasicMaterial({color: 0x74c0fc, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false});
   const flames = [-.45, .45].map(x => { const f = new THREE.Mesh(new THREE.ConeGeometry(.17, 1, 8), flameM); f.rotation.x = -Math.PI / 2; f.position.set(x, .4, -2.6); f.visible = false; body.add(f); return f; });
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 4.7), new THREE.MeshBasicMaterial({color: 0, transparent: true, opacity: .22, depthWrite: false}));
   sh.rotation.x = -Math.PI / 2; sh.position.y = .13; g.add(sh);
-  scene.add(g); return {g, body, fw, flames, spins, tail, coat};
+  flames.forEach(f => f.position.z = -len / 2 - .45);
+  scene.add(g); return {g, body, fw, flames, spins, tail, coat, model};
 }
-const me = {x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false, gate: 0, nosT: 0, mesh: makeCar(0xc92a2a)};
 // paint jobs: your pick is saved and sent to your friend, so they see your colour
 const PAINTS = [['Rally Red', 0xc92a2a], ['Ocean Blue', 0x1c7ed6], ['Racing Green', 0x2b8a3e], ['Sunburst', 0xf59f00], ['Tangerine', 0xfd7e14], ['Hot Pink', 0xe64980], ['Grape', 0x7048e8], ['Midnight', 0x25262b], ['Silver', 0xadb5bd], ['Pearl', 0xf1f3f5]];
 let paint = (() => { try { return Math.min(PAINTS.length - 1, +localStorage.getItem('dr-car') || 0); } catch { return 0; } })();
-me.mesh.coat.color.set(PAINTS[paint][1]);
+let carModel = (() => { try { return Math.min(CARS.length - 1, +localStorage.getItem('dr-model') || 0); } catch { return 0; } })();
+const me = {x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false, gate: 0, nosT: 0, mesh: makeCar(PAINTS[paint][1], carModel)};
+function swapCar(c, model, col) { const v = c.mesh.g.visible; scene.remove(c.mesh.g); c.mesh = makeCar(col, model); c.mesh.g.visible = v; }
+
 const fr = {x: 0, y: 0, z: 0, h: 0, tx: 0, tz: 0, th: 0, vx: 0, vz: 0, steer: 0, gate: 0, fin: null, at: 0, mesh: makeCar(0x1c7ed6)};
 fr.mesh.g.visible = false;
 
@@ -598,15 +614,16 @@ function step(c, inp, dt) {
   let vf = c.vx * fx + c.vz * fz;
   let a = -vf * (c.off ? 1 : .08) - Math.sign(vf) * .5 - 9.8 * (c.grade || 0); // uphill slows you, downhill speeds you up
   if (c.air) inp = {...inp, gas: 0, brake: 0, nos: false, hb: false};
-  if (inp.gas > 0) a += inp.gas * 16 * (1 - Math.max(0, vf) / (inp.nos ? MAX * 1.35 : MAX));
-  if (inp.nos) a += 12 * (1 - vf / (MAX * 1.37)); // NOS: extra push and a higher top speed
+  const S = CARS[c.mesh ? c.mesh.model : 0], mx = MAX * S.top;
+  if (inp.gas > 0) a += inp.gas * 16 * S.acc * (1 - Math.max(0, vf) / (inp.nos ? mx * 1.35 : mx));
+  if (inp.nos) a += 12 * (1 - vf / (mx * 1.37)); // NOS: extra push and a higher top speed
   if (inp.brake > 0) a -= inp.brake * (vf > 1 ? 28 : 8);
   c.vx += fx * a * dt; c.vz += fz * a * dt;
   vf = c.vx * fx + c.vz * fz;
   if (vf < -9) { c.vx -= fx * (vf + 9); c.vz -= fz * (vf + 9); vf = -9; }
   const vr = c.vx * -fz + c.vz * fx, sp = Math.hypot(c.vx, c.vz), dir = vf >= 0 ? 1 : -1;
   // grip pulls velocity toward the nose; once sliding, grip drops (keeps the drift going)
-  const grip = (inp.hb ? HBK[0] : c.off ? 3 : 5) * (1 - .6 * Math.min(1, Math.abs(vr) / 10));
+  const grip = (inp.hb ? HBK[0] : c.off ? 3 : 5 * S.grip) * (1 - .6 * Math.min(1, Math.abs(vr) / 10));
   const k = c.air ? 0 : 1 - Math.exp(-grip * dt); // no tyre grip while flying
   c.vx += (fx * dir * sp - c.vx) * k; c.vz += (fz * dir * sp - c.vz) * k;
   c.steer += (inp.steer * .5 / (1 + Math.abs(vf) * .12) - c.steer) * Math.min(1, 12 * dt);
@@ -656,14 +673,14 @@ function auto(c, sx, dt = 1 / 60, br = 0) {
   const jumpAt = Math.min(...JUMPS.map(k => (k - tp.i + N) % N));
   let target = 99, corner = 0;
   for (let j = 2, look = Math.ceil((vf * vf / (2 * DECEL) + 25 + airD) / SEG); j <= look; j += 2) {
-    const cv = curv[(tp.i + j) % N], v = Math.sqrt(LAT / (1 + 2 * Math.max(0, Math.abs(cv) - .8)) * 12 * SEG / Math.max(.05, Math.abs(cv))); // hairpins (real circuits): less grip planned, the car can't hold them at full
+    const cv = curv[(tp.i + j) % N], v = Math.sqrt(LAT * CARS[c.mesh ? c.mesh.model : 0].grip / (1 + 2 * Math.max(0, Math.abs(cv) - .8)) * 12 * SEG / Math.max(.05, Math.abs(cv))); // hairpins (real circuits): less grip planned, the car can't hold them at full
     const room = (j - 6) * SEG - (jumpAt < j ? airD : 0);
     target = Math.min(target, Math.sqrt(v * v + 2 * DECEL * Math.max(0, room)));
     if (j <= 14 && Math.abs(cv) > Math.abs(corner)) corner = cv;
   }
   { // what's coming in the next ~4 s: the slowest bend, where, and which way (for the on-screen warning)
     let wv = 99, wd = 0, wc = 0;
-    for (let j = 4, look = Math.ceil(vf * 4 / SEG); j <= look; j += 3) { const cv = curv[(tp.i + j) % N], v = Math.sqrt(LAT / (1 + 2 * Math.max(0, Math.abs(cv) - .8)) * 12 * SEG / Math.max(.05, Math.abs(cv))); if (v < wv) { wv = v; wd = j * SEG; wc = cv; } }
+    for (let j = 4, look = Math.ceil(vf * 4 / SEG); j <= look; j += 3) { const cv = curv[(tp.i + j) % N], v = Math.sqrt(LAT * CARS[c.mesh ? c.mesh.model : 0].grip / (1 + 2 * Math.max(0, Math.abs(cv) - .8)) * 12 * SEG / Math.max(.05, Math.abs(cv))); if (v < wv) { wv = v; wd = j * SEG; wc = cv; } }
     c.warn = vf - target > .5 ? 2 : wv < vf - 4 ? 1 : 0; c.warnD = wd; c.warnDir = Math.sign(wc);
   }
   const over = vf - target, brake = c.air ? 0 : autoBrake ? (c.off ? 0 : Math.max(0, Math.min(1, (over - 1) / 4))) : br; // Auto brake off: you brake (left half of the screen)
@@ -834,12 +851,12 @@ function send(m) { if (conn && conn.open) conn.send(m); }
 function resetNet() { if (peer) peer.destroy(); peer = conn = null; fr.mesh.g.visible = false; $('opp').style.display = 'none'; }
 function setupConn(c) {
   conn = c;
-  c.on('open', () => { status('Connected!'); fr.mesh.g.visible = true; $('opp').style.display = 'block'; send({t: 'car', c: PAINTS[paint][1]}); if (!isHost) send({t: 'hi', trk: TRK ? TRK.id : ''}); });
+  c.on('open', () => { status('Connected!'); fr.mesh.g.visible = true; $('opp').style.display = 'block'; send({t: 'car', c: PAINTS[paint][1], m: carModel}); if (!isHost) send({t: 'hi', trk: TRK ? TRK.id : ''}); });
   c.on('data', m => {
     if (m.t === 'hi' && isHost) { if (m.trk === (TRK ? TRK.id : '')) { send({t: 'go'}); begin(); } else { send({t: 'trk', id: TRK ? TRK.id : ''}); conn = null; setTimeout(() => c.close(), 1000); status('Your friend is loading the track…'); } } // they reconnect after reloading
     else if (m.t === 'trk' && !isHost) location.replace('?' + (m.id ? 't=' + encodeURIComponent(m.id) : '') + '#join=' + joinPin); // the host's track: reload onto it, then join again
     else if (m.t === 'go') begin();
-    else if (m.t === 'car' && Number.isInteger(m.c)) fr.mesh.coat.color.set(m.c === PAINTS[paint][1] ? (m.c === 0x1c7ed6 ? 0xc92a2a : 0x1c7ed6) : m.c); // same colour as yours: show theirs in another so you can tell them apart
+    else if (m.t === 'car' && Number.isInteger(m.c)) { const col = m.c === PAINTS[paint][1] ? (m.c === 0x1c7ed6 ? 0xc92a2a : 0x1c7ed6) : m.c, k = CARS[m.m] ? m.m : 0; if (k !== fr.mesh.model) swapCar(fr, k, col); else fr.mesh.coat.color.set(col); } // same colour as yours: show theirs in another so you can tell them apart
     else if (m.t === 's') { Object.assign(fr, {tx: m.x, tz: m.z, th: m.h, vx: m.vx, vz: m.vz, steer: m.st, gate: m.g, nos: !!m.n, ty: m.y, at: performance.now()}); }
     else if (m.t === 'fin') { fr.fin = m.time; fr.drift = m.drift; showResult(); }
   });
@@ -903,10 +920,23 @@ function drawMap() {
 }
 
 // ---------- track picker ----------
-// car colours: a little side view of the car in each paint
-{ const box = $('cars'), hex = c => '#' + c.toString(16).padStart(6, '0');
-  const draw = () => { box.innerHTML = PAINTS.map(([n, c], k) => `<button class="ccard" data-k="${k}" aria-pressed="${k === paint}" aria-label="${n}"><svg viewBox="0 0 54 30" aria-hidden="true"><path d="M3 20 L5 14 Q7 12 13 11 L19 6 Q21 5 27 5 L35 5 Q38 5 41 10 L49 12 Q52 13 52 17 L52 20 Q52 22 50 22 L5 22 Q3 22 3 20Z" fill="${hex(c)}" stroke="#2b2118" stroke-width="1.4" stroke-linejoin="round"/><path d="M21 7.5 L27 7.5 L27 11 L17 11Z M29.5 7.5 L35 7.5 Q36.5 7.5 38.5 11 L29.5 11Z" fill="#9ecbe8"/><circle cx="14" cy="22" r="4.2" fill="#2b2118"/><circle cx="41" cy="22" r="4.2" fill="#2b2118"/><circle cx="14" cy="22" r="1.6" fill="#ced4da"/><circle cx="41" cy="22" r="1.6" fill="#ced4da"/></svg></button>`).join(''); $('carn').textContent = PAINTS[paint][0]; };
-  draw(); box.onclick = e => { const b = e.target.closest('.ccard'); if (!b) return; paint = +b.dataset.k; try { localStorage.setItem('dr-car', paint); } catch {} me.mesh.coat.color.set(PAINTS[paint][1]); draw(); send({t: 'car', c: PAINTS[paint][1]}); };
+// car picker: a rendered picture of each model in your paint, its handling as bars, then the paint swatches
+{ const hex = c => '#' + c.toString(16).padStart(6, '0'), col = () => PAINTS[paint][1];
+  const tr = new THREE.WebGLRenderer({antialias: true, alpha: true, preserveDrawingBuffer: true}); tr.setSize(300, 152); tr.outputColorSpace = THREE.SRGBColorSpace;
+  const ts = new THREE.Scene(), tc = new THREE.PerspectiveCamera(26, 300 / 152, .1, 50); tc.position.set(5.6, 2.6, 6.2); tc.lookAt(0, .6, 0);
+  ts.add(new THREE.HemisphereLight(0xffffff, 0x6b5a48, 2.2)); const tl = new THREE.DirectionalLight(0xffffff, 2.4); tl.position.set(4, 8, 6); ts.add(tl);
+  let pics = [];
+  const shoot = () => { pics = CARS.map((_, k) => { const m = makeCar(col(), k); scene.remove(m.g); m.g.children.at(-1).visible = false; ts.add(m.g); tr.render(ts, tc); ts.remove(m.g); return tr.domElement.toDataURL(); }); };
+  const bar = v => `<u style="--v:${Math.round(Math.max(.08, Math.min(1, (v - .75) / .6)) * 100)}%"></u>`;
+  const draw = () => {
+    $('models').innerHTML = CARS.map((c, k) => `<button class="tcard mcard" data-k="${k}" aria-pressed="${k === carModel}" aria-label="${c.n}: ${c.d}"><img src="${pics[k]}" alt=""><b>${c.n}</b><span>${c.d}</span><div class="st" aria-hidden="true">Speed${bar(c.top)}Accel${bar(c.acc * .55 + .45)}Grip${bar(c.grip)}</div></button>`).join('');
+    $('cars').innerHTML = PAINTS.map(([n, c], k) => `<button class="ccard" data-k="${k}" aria-pressed="${k === paint}" aria-label="${n}"><svg viewBox="0 0 54 30" aria-hidden="true"><circle cx="27" cy="15" r="11" fill="${hex(c)}" stroke="#2b2118" stroke-width="1.6"/></svg></button>`).join('');
+    $('carn').textContent = CARS[carModel].n + ' · ' + PAINTS[paint][0];
+  };
+  const sync = () => send({t: 'car', c: col(), m: carModel});
+  shoot(); draw();
+  $('models').onclick = e => { const b = e.target.closest('.mcard'); if (!b || +b.dataset.k === carModel) return; const sl = $('models').scrollLeft; carModel = +b.dataset.k; try { localStorage.setItem('dr-model', carModel); } catch {} swapCar(me, carModel, col()); draw(); $('models').scrollLeft = sl; sync(); };
+  $('cars').onclick = e => { const b = e.target.closest('.ccard'); if (!b) return; const sl = $('models').scrollLeft, sc = $('cars').scrollLeft; paint = +b.dataset.k; try { localStorage.setItem('dr-car', paint); } catch {} me.mesh.coat.color.set(col()); shoot(); draw(); $('models').scrollLeft = sl; $('cars').scrollLeft = sc; sync(); };
 }
 // a card per circuit: its outline (smoothed through the map points), flag, name, length and your best time. Tap = load it
 { const flag = id => [...id.slice(0, 2).toUpperCase()].map(ch => String.fromCodePoint(0x1F1A5 + ch.charCodeAt(0))).join('');
@@ -982,7 +1012,7 @@ function frame(now) {
     // NOS: only when the car passes through the can, checked just as it crosses the line (a miss stays missed)
     const lat = trackPos(me.x, me.z, me.ti).lat;
     PADS.forEach(p => { const k = (at.i - p.i + N) % N; if (!p.used && k <= 3 && Math.abs(lat - p.lane * LANE) < 1.4 && !me.air) { p.used = true; me.nosT = Math.max(me.nosT, 1.3); sfx.refill(); } });
-    if (coneHits(me)) { me.vx *= .82; me.vz *= .82; bump = Math.max(bump, .3); thud(5); buzz(25); if (drift > 0) { drift = driftDur = 0; sfx.lost(); } }
+    if (coneHits(me)) { const kc = CARS[me.mesh.model].cone; me.vx *= kc; me.vz *= kc; bump = Math.max(bump, .3); thud(5); buzz(25); if (kc < 1 && drift > 0) { drift = driftDur = 0; sfx.lost(); } }
     gates.forEach((gt, k) => { if (gt.can && gt.can.visible && (at.i - gateIdx[k] + N) % N <= 3 && at.d < W + 8 && Math.abs(lat - gt.off) < NOS_HIT) { gt.can.visible = false; me.nosT = 2.5; sfx.refill(); } });
     if (crossed(gateIdx[me.gate])) {
       me.gate++; buzz(20);
@@ -1065,7 +1095,7 @@ function frame(now) {
   { // warnings (Auto brake off): a sharp bend coming up, then BRAKE when it's time. Held briefly so they don't flicker
     const lv = state === 'race' && !autoBrake && !me.air ? me.warn || 0 : 0;
     if (lv) { warnT = .45; warnL = lv; } else warnT -= dt;
-    const txt = warnT <= 0 ? '' : warnL === 2 ? 'BRAKE!' : (me.warnDir > 0 ? 'SHARP RIGHT \u21b1 ' : '\u21b0 SHARP LEFT ') + Math.max(10, Math.round(me.warnD / 10) * 10) + ' m';
+    const txt = warnT <= 0 ? '' : warnL === 2 ? 'BRAKE!' : (me.warnDir > 0 ? 'SHARP RIGHT \u21b1 ' : '\u21b0 SHARP LEFT ') + Math.max(10, Math.round((me.warnD || 0) / 10) * 10) + ' m';
     if (txt !== warnTxt) { warnTxt = txt; const w = $('warn'); w.textContent = txt; w.style.display = txt ? 'block' : 'none'; w.classList.toggle('hot', warnL === 2); $('bbtn').classList.toggle('urge', txt === 'BRAKE!'); }
   }
   $('time').textContent = fmt(state === 'race' ? (now - startT) / 1000 : state === 'done' ? myTime : 0);
