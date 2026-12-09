@@ -123,6 +123,8 @@ const camera = new THREE.PerspectiveCamera(68, 1, 0.5, 2000);
 scene.add(new THREE.HemisphereLight(0xbfd8f2, 0x6d6a3c, 1.25));
 // the sun follows the car, so a small shadow map stays sharp around what you see
 const SUN = new THREE.Vector3(95, 52, -55); // low afternoon sun: long tree shadows across the road
+// ground-plane axes across the sun's view (horizontal right, and the sun's 'up' flattened): the shadow map snaps along these
+const LR = new THREE.Vector3(-SUN.z, 0, SUN.x).normalize(), LU = new THREE.Vector3(SUN.x, 0, SUN.z).normalize();
 const sun = new THREE.DirectionalLight(0xffe2b0, 3.2); sun.castShadow = true;
 sun.shadow.mapSize.setScalar(MOBILE ? 1024 : 2048); sun.shadow.normalBias = .05; sun.shadow.bias = -.0005;
 const SH = MOBILE ? 40 : 55; // shadow area half-size (m)
@@ -439,7 +441,7 @@ function makeCar(paint) {
   let coat, tail; src.traverse(o => { if (!o.isMesh) return;
     if (o.material.name === 'Body') o.material = coat ??= Object.assign(o.material.clone(), {map: null, color: new THREE.Color(paint), roughness: .38, metalness: .1});
     if (o.material.name === 'Red_light') o.material = tail ??= o.material.clone(); });
-  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.traverse(o => { if (o.isMesh) o.castShadow = !MOBILE; }); // phones redraw shadows every 3rd frame: a car shadow would stutter, the blob below does the job
   const flameM = new THREE.MeshBasicMaterial({color: 0x74c0fc, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false});
   const flames = [-.45, .45].map(x => { const f = new THREE.Mesh(new THREE.ConeGeometry(.17, 1, 8), flameM); f.rotation.x = -Math.PI / 2; f.position.set(x, .4, -2.6); f.visible = false; body.add(f); return f; });
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 4.7), new THREE.MeshBasicMaterial({color: 0, transparent: true, opacity: .22, depthWrite: false}));
@@ -745,7 +747,7 @@ function drawMap() {
 
 // ---------- loop ----------
 placeAtStart(me, 0);
-let shadowTick = 0, ft = 16, slowT = 0, fpsN = 0, fpsT = 0, last = performance.now(), camH = me.h, bump = 0, lastGear = 0, wasGas = false;
+let shadowTick = 0, ft = 16, slowT = 0, fpsN = 0, fpsT = 0, last = performance.now(), camH = me.h, camRoll = 0, bump = 0, lastGear = 0, wasGas = false;
 const G = 22; // a bit stronger than real gravity: snappier, arcade-style jumps
 function land(gy) {
   const imp = -me.vy; me.y = gy; me.air = false; me.sync = true; if (me.su) me.su.vy -= imp * .12;
@@ -808,7 +810,7 @@ function frame(now) {
   if (wasGas && !inp.gas && sp > 14 && state === 'race') sfx.crackle(); wasGas = inp.gas > 0;
   me.nos = inp.nos;
   me.nosT = Math.max(0, me.nosT - dt);
-  if (inp.nos) { if (!wasNos) { sfx.nosOn(); buzz(30); } bump = Math.max(bump, .12); }
+  if (inp.nos && !wasNos) { sfx.nosOn(); buzz(30); }
   wasNos = inp.nos;
   gates.forEach(g => { if (g.can) { g.can.rotation.y += dt * 2.5; g.can.position.y = g.cy + Math.sin(performance.now() * .004) * .2; } });
   crashCD -= dt;
@@ -844,7 +846,7 @@ function frame(now) {
     const latA = (c.vf || 0) ** 2 * Math.tan(c.steer || 0) / 2.5;
     const sdt = Math.min(dt, 1 / 30), spring = (x, v, target) => su[v] + (140 * (target - su[x]) - 11 * su[v]) * sdt; // capped step keeps the springs stable on slow frames
     su.vp = spring('p', 'vp', clamp(-(c.acc || 0) * .008, .08)); su.vr = spring('r', 'vr', clamp(-latA * .004 - (c.slip || 0) * .004, .1)); su.vy = spring('y', 'vy', 0);
-    if (!c.air && !c.off && Math.abs(c.vf || 0) > 5) su.vy += (Math.random() - .5) * Math.abs(c.vf) * .03; // gravel chatter
+    if (!c.air && !c.off && Math.abs(c.vf || 0) > 5) su.vy += Math.sin((c.wheel || 0) * 1.7) * Math.abs(c.vf) * .006; // gravel ripple (smooth, so it doesn't flicker)
     su.p += su.vp * sdt; su.r += su.vr * sdt; su.y = clamp(su.y + su.vy * sdt, .25);
     c.mesh.body.rotation.set(su.p, 0, su.r); c.mesh.body.position.y = su.y;
     c.wheel = (c.wheel || 0) + (c.vf || 0) * dt / .42; c.mesh.spins.forEach(w => w.rotation.x = c.wheel);
@@ -857,12 +859,14 @@ function frame(now) {
   if (bump > .01) { camera.position.x += (Math.random() - .5) * bump * .7; camera.position.y += (Math.random() - .5) * bump * .5; bump *= Math.exp(-7 * dt); }
   // shadows: every frame on desktop, every 3rd frame on phones. The sun only moves on frames whose shadow map is redrawn, so shadows never slide
   if ((shadowTick & 7) === 0) for (const c of CHUNKS) c.visible = c.boundingSphere.center.distanceToSquared(camera.position) < (FAR + 30 + c.boundingSphere.radius) ** 2; // past the fog: not drawn
-  if (!MOBILE || ++shadowTick % 3 === 0) { sun.target.position.set(me.x, 0, me.z); sun.position.set(me.x + SUN.x, SUN.y, me.z + SUN.z); renderer.shadowMap.needsUpdate = true; }
+  if (!MOBILE || ++shadowTick % 3 === 0) { const tx = SH * 2 / sun.shadow.mapSize.x, a = me.x * LR.x + me.z * LR.z, b = me.x * LU.x + me.z * LU.z, sx = Math.round(a / tx) * tx - a, tu = tx * SUN.length() / SUN.y, sz = Math.round(b / tu) * tu - b, // along the sun's direction a texel covers more ground (low sun)
+       px = me.x + LR.x * sx + LU.x * sz, pz = me.z + LR.z * sx + LU.z * sz;
+    sun.target.position.set(px, 0, pz); sun.position.set(px + SUN.x, SUN.y, pz + SUN.z); renderer.shadowMap.needsUpdate = true; }
   // too slow for ~1.5 s (under ~45 fps, ~53 on phones)? drop the resolution a step, down to 0.75x (0.9x on phones). Paused/hidden frames don't count
   ft += (dt * 1000 - ft) * .05; slowT = ft > (MOBILE ? 19 : 22) ? slowT + dt : 0;
   fpsN++; if (now - fpsT > 500) { $('fps').textContent = `${Math.round(fpsN * 1000 / (now - fpsT))} FPS · ${PR.toFixed(2)}x`; fpsN = 0; fpsT = now; }
   if (slowT > 1.5 && PR > (MOBILE ? .9 : .75)) { PR = Math.max(MOBILE ? .9 : .75, PR - (MOBILE ? .15 : .25)); renderer.setPixelRatio(PR); resize(); slowT = 0; ft = 16; } camera.lookAt(me.x + Math.sin(camH) * 6, 1.0 + me.y, me.z + Math.cos(camH) * 6);
-  camera.rotateZ(Math.max(-.05, Math.min(.05, (me.slip || 0) * .005))); // lean into drifts
+  camRoll += (Math.max(-.05, Math.min(.05, (me.slip || 0) * .005)) - camRoll) * (1 - Math.exp(-4 * dt)); camera.rotateZ(camRoll); // lean into drifts, smoothed
 
   $('pause').style.display = state === 'race' || state === 'count' ? 'block' : 'none';
   $('time').textContent = fmt(state === 'race' ? (now - startT) / 1000 : state === 'done' ? myTime : 0);
@@ -878,7 +882,7 @@ requestAnimationFrame(frame);
 
 // self-check: open with #test and read the console
 if (location.hash === '#test') {
-  window.dbg = {me, fr, step, held, auto, renderer, scene, sun, CHUNKS, gates, gateIdx, crashLog, cols, W, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
+  window.dbg = {me, fr, step, held, auto, renderer, scene, sun, camera, CHUNKS, gates, gateIdx, crashLog, cols, W, AST, HBK, set DRE(v) { DRE = v; }, readInput, pts, nearest, collide, rocks, JUMPS, hAt, curv, get ac() { return ac; }};
   const c = {x: 0, z: 0, h: 0, vx: 0, vz: 0, steer: 0, off: false};
   for (let i = 0; i < 120; i++) step(c, {steer: 0, gas: 1, brake: 0, hb: false}, 1 / 60);
   console.assert(c.z > 10 && Math.abs(c.x) < .01, 'gas drives forward', c);
