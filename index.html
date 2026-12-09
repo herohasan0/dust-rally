@@ -196,7 +196,11 @@ scene.add(sky);
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // seeded: both players get the same world
 // tracks.json: real F1 circuit outlines at real size (github.com/bacinger/f1-circuits, MIT), metres, x = east, z = south, in race direction from the start line
 const TRACKS = await fetch('tracks.json').then(r => r.json());
-const TRK = TRACKS.find(t => t.id === new URLSearchParams(location.search).get('t')) || null; // null = the original Dust Hills loop
+let TRK = TRACKS.find(t => t.id === new URLSearchParams(location.search).get('t')) || null; // null = the original Dust Hills loop
+// ---------- the world for one circuit: built at start, and again (in place, no reload) when you switch tracks ----------
+let WORLD, W, MAX, SPK, ctrl, CURVE, N, pts, tan, nrm, TAN, SEG, LEN, KL, GC, GRID, gk, nearest, curv, maxC, BANK, sd, CROSS, GS, NJ, JUMPS, HF, baseH, BRIDGES, lift, hAt, LIFT, DECK, LIFTED, underBridge, trackPos, roadY, hills, terrain, surface, ROADTEX, TILE, ribbon, CHUNKS, CH, trees, dummy, tint, inst, pines, rounds, bushes, RECOLOR, ROCK_TINTS, WIND, LEAF_TINTS, sway, chunked, instModel, half, plant, near, rocks, boulder, FARG, cols, CELL, cellKey, addCol, collide, at, offRoad, faceBack, boardTex, chevTex, jumpTex, pole, specs, specBody, specHead, cheer, nosTex, signM, canM, capM, makeCan, gateIdx, NOS_OFF, NOS_HIT, gates, LANE, OBS, CONES, coneG, coneIM, resetCones, drawCones, coneHits, flyCones, padTex, PADS;
+async function buildWorld(TRK) {
+  seed = 7; const WORLD = new THREE.Group(); scene.add(WORLD); // same seed: both players get the same world
 const W = TRK ? 6.5 : 4.3, MAX = TRK ? 60 : 38, SPK = MAX / 38; // real circuits: faster car (~160 km/h flat out, ~210 with NOS) // road half-width: real circuits are F1-wide (13 m), the original loop is a narrow rally road
 const ctrl = [];
 if (TRK) for (let k = 0; k < TRK.p.length; k += 2) ctrl.push(new THREE.Vector3(TRK.p[k], 0, TRK.p[k + 1]));
@@ -318,10 +322,10 @@ const CHUNKS = [], CH = 160;
     }
     for (let iz = 0; iz < T; iz++) for (let ix = 0; ix < T; ix++) { const q = iz * (T + 1) + ix; idx.push(q, q + T + 1, q + 1, q + 1, q + T + 1, q + T + 2); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, gm); m.receiveShadow = true; m.boundingSphere = g.boundingSphere; scene.add(m); CHUNKS.push(m);
+    const m = new THREE.Mesh(g, gm); m.receiveShadow = true; m.boundingSphere = g.boundingSphere; WORLD.add(m); CHUNKS.push(m);
   }
 }
-scene.add(ribbon(-W - 1.4, W + 1.4, .04, 0xa9a173, .2), ribbon(-W, W, .08, 0xf4ecdc, .08), ribbon(-1.25, -.55, .11, 0xc2ab88, .25), ribbon(.55, 1.25, .11, 0xc2ab88, .25), ribbon(-.15, .15, .1, 0xd9c39c, .2));
+WORLD.add(ribbon(-W - 1.4, W + 1.4, .04, 0xa9a173, .2), ribbon(-W, W, .08, 0xf4ecdc, .08), ribbon(-1.25, -.55, .11, 0xc2ab88, .25), ribbon(.55, 1.25, .11, 0xc2ab88, .25), ribbon(-.15, .15, .1, 0xd9c39c, .2));
 { // kerbs: red and white stripes along both edges of every corner, from a little before it to a little after
   const inCorner = [...Array(N)].map((_, i) => Math.abs(curv[i]) > .3), on = i => { for (let k = -10; k <= 10; k++) if (inCorner[(i + k + N) % N]) return true; return false; };
   const pos = [], col = [], red = new THREE.Color(0xd6332b), white = new THREE.Color(0xf4f1ea);
@@ -332,7 +336,7 @@ scene.add(ribbon(-W - 1.4, W + 1.4, .04, 0xa9a173, .2), ribbon(-W, W, .08, 0xf4e
       (sd > 0 ? [a, b, e, b, d, e] : [a, e, b, b, e, d]).forEach(q => { pos.push(...q); col.push(c.r, c.g, c.b); });
     } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide})); m.receiveShadow = true; scene.add(m);
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({vertexColors: true, side: THREE.DoubleSide})); m.receiveShadow = true; WORLD.add(m);
 }
 
 // scenery
@@ -346,7 +350,7 @@ const dummy = new THREE.Object3D(), tint = new THREE.Color();
 function inst(geo, m, list, f, {cast = true, vary = .3} = {}) {
   const im = new THREE.InstancedMesh(geo, m, list.length);
   list.forEach((t, i) => { dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); f(t); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix); im.setColorAt(i, tint.setScalar(1 - vary / 2 + Math.random() * vary)); });
-  im.castShadow = cast; im.receiveShadow = true; scene.add(im); return im;
+  im.castShadow = cast; im.receiveShadow = true; WORLD.add(im); return im;
 }
 const pines = trees.filter(t => t.t < .5), rounds = trees.filter(t => t.t >= .5 && t.t < .85), bushes = trees.filter(t => t.t >= .85);
 // one InstancedMesh per part (trunk, leaves...) of a model, flat-shaded in the model's own colours
@@ -410,7 +414,7 @@ const boulder = seed => { const g = new THREE.IcosahedronGeometry(1, 1), P = g.a
   return new THREE.Group().add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({name: 'stone'}))); };
 GL.boulderA = boulder(1); GL.boulderB = boulder(7);
 for (const k of [0, 1]) instModel(['boulderA', 'boulderB'][k], half(rocks, k), t => { dummy.position.set(t.x, t.y, t.z); dummy.scale.setScalar(1.05 * t.s); dummy.rotation.set(Math.sin(t.r * 7) * .15, t.r, Math.cos(t.r * 5) * .15); }, undefined, 'rock');
-const FARG = new THREE.Group(); scene.add(FARG);
+const FARG = new THREE.Group(); WORLD.add(FARG);
 { // far mountains and clouds: drawn without fog, already tinted by distance. They ride along with the camera, like the sky
   const m = []; for (let i = 0; i < 46; i++) { const a = i / 46 * Math.PI * 2 + rnd() * .1, r = 750 + rnd() * 200; m.push({x: Math.cos(a) * r, z: Math.sin(a) * r, s: 60 + rnd() * 90, r: rnd()}); }
   FARG.add(inst(new THREE.ConeGeometry(1, 1, 6), mat(0x8ea3b4, {fog: false}), m, t => { dummy.position.set(t.x, t.s * .45 - 20, t.z); dummy.scale.set(t.s * 1.6, t.s * 1.4, t.s * 1.6); dummy.rotation.y = t.r * 9; }, {cast: false, vary: .2}));
@@ -518,7 +522,7 @@ const gates = gateIdx.map((i, k) => {
   const nearJump = JUMPS.some(j => Math.min((j - i + N) % N, (i - j + N) % N) < 32); // near a jump the autopilot keeps you centred, so the can is too
   const off = nearJump ? 0 : [-NOS_OFF, 0, NOS_OFF][Math.floor((Math.sin(k * 91.7 + 3.1) * .5 + .5) * 2999) % 3], cy = 1.6 - off * BANK[i];
   if (can) can.position.set(n.x * off, cy, n.z * off);
-  g.position.set(p.x, hAt(i), p.z); scene.add(g); return {p, m, g, can, off, cy};
+  g.position.set(p.x, hAt(i), p.z); WORLD.add(g); return {p, m, g, can, off, cy};
 });
 
 // ---------- obstacles on straights: cone rows that leave one lane open (dodge with the arrows), and boost pads ----------
@@ -536,7 +540,7 @@ for (const o of OBS) if (o.kind === 'cones') for (const row of [0, 3]) for (cons
   const q = at(o.i + row, l * LANE); CONES.push({x0: q.x, z0: q.z, y0: q.y + .68, st: 0}); // base on the road surface
 }
 const coneG = new THREE.ConeGeometry(.4, 1.1, 10).translate(0, .55, 0), coneIM = new THREE.InstancedMesh(coneG, mat(0xff6a13, {emissive: 0x401000}), Math.max(1, CONES.length));
-coneIM.castShadow = !MOBILE; coneIM.frustumCulled = false; scene.add(coneIM);
+coneIM.castShadow = !MOBILE; coneIM.frustumCulled = false; WORLD.add(coneIM);
 function resetCones() { for (const c of CONES) Object.assign(c, {x: c.x0, z: c.z0, y: c.y0, vx: 0, vy: 0, vz: 0, r: 0, st: 0}); drawCones(); }
 function drawCones() { CONES.forEach((c, k) => { dummy.position.set(c.x, c.y - .3, c.z); dummy.rotation.set(c.r, c.r * .7, 0); dummy.scale.setScalar(c.st === 2 ? 0 : 1); dummy.updateMatrix(); coneIM.setMatrixAt(k, dummy.matrix); }); coneIM.instanceMatrix.needsUpdate = true; }
 // knocked cones fly off and vanish; returns true if `c` hit one (only your own car is slowed)
@@ -558,8 +562,11 @@ const PADS = OBS.filter(o => o.kind === 'pad');
   const v = (k, off) => { const p = pts[k % N], n = nrm(k % N); return [p.x + n.x * off, hAt(k % N) + .13 - off * BANK[k % N], p.z + n.z * off]; };
   PADS.forEach((o, m) => { const c = o.lane * LANE; pos.push(...v(o.i, c - 1.1), ...v(o.i, c + 1.1), ...v(o.i + 3, c - 1.1), ...v(o.i + 3, c + 1.1)); uv.push(0, 0, 1, 0, 0, 1, 1, 1); const b = m * 4; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-  const pm = new THREE.Mesh(g, new THREE.MeshBasicMaterial({map: padTex, side: THREE.DoubleSide})); scene.add(pm);
+  const pm = new THREE.Mesh(g, new THREE.MeshBasicMaterial({map: padTex, side: THREE.DoubleSide})); WORLD.add(pm);
 }
+  return {WORLD, W, MAX, SPK, ctrl, CURVE, N, pts, tan, nrm, TAN, SEG, LEN, KL, GC, GRID, gk, nearest, curv, maxC, BANK, sd, CROSS, GS, NJ, JUMPS, HF, baseH, BRIDGES, lift, hAt, LIFT, DECK, LIFTED, underBridge, trackPos, roadY, hills, terrain, surface, ROADTEX, TILE, ribbon, CHUNKS, CH, trees, dummy, tint, inst, pines, rounds, bushes, RECOLOR, ROCK_TINTS, WIND, LEAF_TINTS, sway, chunked, instModel, half, plant, near, rocks, boulder, FARG, cols, CELL, cellKey, addCol, collide, at, offRoad, faceBack, boardTex, chevTex, jumpTex, pole, specs, specBody, specHead, cheer, nosTex, signM, canM, capM, makeCan, gateIdx, NOS_OFF, NOS_HIT, gates, LANE, OBS, CONES, coneG, coneIM, resetCones, drawCones, coneHits, flyCones, padTex, PADS};
+}
+({WORLD, W, MAX, SPK, ctrl, CURVE, N, pts, tan, nrm, TAN, SEG, LEN, KL, GC, GRID, gk, nearest, curv, maxC, BANK, sd, CROSS, GS, NJ, JUMPS, HF, baseH, BRIDGES, lift, hAt, LIFT, DECK, LIFTED, underBridge, trackPos, roadY, hills, terrain, surface, ROADTEX, TILE, ribbon, CHUNKS, CH, trees, dummy, tint, inst, pines, rounds, bushes, RECOLOR, ROCK_TINTS, WIND, LEAF_TINTS, sway, chunked, instModel, half, plant, near, rocks, boulder, FARG, cols, CELL, cellKey, addCol, collide, at, offRoad, faceBack, boardTex, chevTex, jumpTex, pole, specs, specBody, specHead, cheer, nosTex, signM, canM, capM, makeCan, gateIdx, NOS_OFF, NOS_HIT, gates, LANE, OBS, CONES, coneG, coneIM, resetCones, drawCones, coneHits, flyCones, padTex, PADS} = await buildWorld(TRK));
 
 // ---------- cars ----------
 // the garage: model, how it's dressed, and handling (multipliers on top speed, acceleration, cornering grip; cone = speed kept after hitting a cone)
@@ -749,7 +756,7 @@ function audioOn() { // browsers only allow sound after a tap, so every button c
   windG = gain(); noise().connect(filt('highpass', 700)).connect(windG);     // wind at speed
   nosG = gain(); noise().connect(filt('highpass', 1100)).connect(nosG);      // NOS whoosh
 }
-const GEARS = [9, 16, 23, 30, 99].map(g => g * SPK);
+let GEARS = [9, 16, 23, 30, 99].map(g => g * SPK);
 function gearOf(sp) { const g = GEARS.findIndex(x => sp < x), lo = g ? GEARS[g - 1] : 0; return {g, frac: Math.min(1, (sp - lo) / (Math.min(GEARS[g], 40 * SPK) - lo))}; }
 function engineSound(sp, slide, off, boost, thr) {
   if (!ac) return;
@@ -853,8 +860,8 @@ function setupConn(c) {
   conn = c;
   c.on('open', () => { status('Connected!'); fr.mesh.g.visible = true; $('opp').style.display = 'block'; send({t: 'car', c: PAINTS[paint][1], m: carModel}); if (!isHost) send({t: 'hi', trk: TRK ? TRK.id : ''}); });
   c.on('data', m => {
-    if (m.t === 'hi' && isHost) { if (m.trk === (TRK ? TRK.id : '')) { send({t: 'go'}); begin(); } else { send({t: 'trk', id: TRK ? TRK.id : ''}); conn = null; setTimeout(() => c.close(), 1000); status('Your friend is loading the track…'); } } // they reconnect after reloading
-    else if (m.t === 'trk' && !isHost) location.replace('?' + (m.id ? 't=' + encodeURIComponent(m.id) : '') + '#join=' + joinPin); // the host's track: reload onto it, then join again
+    if (m.t === 'hi' && isHost) { if (m.trk === (TRK ? TRK.id : '')) { send({t: 'go'}); begin(); } else { send({t: 'trk', id: TRK ? TRK.id : ''}); status('Your friend is loading the track…'); } } // they switch, then say hi again
+    else if (m.t === 'trk' && !isHost && (m.id === '' || TRACKS.some(t => t.id === m.id))) switchTrack(m.id).then(() => send({t: 'hi', trk: TRK ? TRK.id : ''})); // the host's track: switch to it, then say hi again
     else if (m.t === 'go') begin();
     else if (m.t === 'car' && Number.isInteger(m.c)) { const col = m.c === PAINTS[paint][1] ? (m.c === 0x1c7ed6 ? 0xc92a2a : 0x1c7ed6) : m.c, k = CARS[m.m] ? m.m : 0; if (k !== fr.mesh.model) swapCar(fr, k, col); else fr.mesh.coat.color.set(col); } // same colour as yours: show theirs in another so you can tell them apart
     else if (m.t === 's') { Object.assign(fr, {tx: m.x, tz: m.z, th: m.h, vx: m.vx, vz: m.vz, steer: m.st, gate: m.g, nos: !!m.n, ty: m.y, at: performance.now()}); }
@@ -882,12 +889,28 @@ function join() {
   peer.on('open', () => setupConn(peer.connect(PREFIX + pin, {reliable: true})));
   peer.on('error', e => status(e.type === 'peer-unavailable' ? 'No race with that PIN' : 'Connection error: ' + e.type));
 }
-// a circuit is built when the page loads: starting on another one reloads onto it, then carries on (#go=solo / #go=host)
-let pickTrack = TRK ? TRK.id : '';
-const loadPicked = go => { if (pickTrack === (TRK ? TRK.id : '')) return false; status('Loading track…'); location.href = '?' + (pickTrack ? 't=' + pickTrack : '') + '#go=' + go; return true; };
-$('bHost').onclick = () => { if (loadPicked('host')) return; audioOn(); host(); }; $('bJoin').onclick = () => { audioOn(); join(); };
+// switching circuits: throw the old world away (freeing its GPU memory) and build the new one in place
+let pickTrack = TRK ? TRK.id : '', switching = null;
+function switchTrack(id) {
+  if (id === (TRK ? TRK.id : '')) return Promise.resolve();
+  return switching ??= (async () => {
+    status('Loading track…'); await new Promise(r => setTimeout(r, 30)); // let the message show before the build blocks
+    WORLD.traverse(o => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); for (const m of [].concat(o.material || [])) { for (const k in m) if (m[k]?.isTexture && m[k] !== TOON) m[k].dispose(); m.dispose(); } });
+    scene.remove(WORLD);
+    TRK = TRACKS.find(t => t.id === id) || null;
+    ({WORLD, W, MAX, SPK, ctrl, CURVE, N, pts, tan, nrm, TAN, SEG, LEN, KL, GC, GRID, gk, nearest, curv, maxC, BANK, sd, CROSS, GS, NJ, JUMPS, HF, baseH, BRIDGES, lift, hAt, LIFT, DECK, LIFTED, underBridge, trackPos, roadY, hills, terrain, surface, ROADTEX, TILE, ribbon, CHUNKS, CH, trees, dummy, tint, inst, pines, rounds, bushes, RECOLOR, ROCK_TINTS, WIND, LEAF_TINTS, sway, chunked, instModel, half, plant, near, rocks, boulder, FARG, cols, CELL, cellKey, addCol, collide, at, offRoad, faceBack, boardTex, chevTex, jumpTex, pole, specs, specBody, specHead, cheer, nosTex, signM, canM, capM, makeCan, gateIdx, NOS_OFF, NOS_HIT, gates, LANE, OBS, CONES, coneG, coneIM, resetCones, drawCones, coneHits, flyCones, padTex, PADS} = await buildWorld(TRK));
+    GEARS = [9, 16, 23, 30, 99].map(g => g * SPK); mapFit();
+    placeAtStart(me, 0); camPos.set(me.x - Math.sin(me.h) * 9, me.y + 5, me.z - Math.cos(me.h) * 9); camH = me.h;
+    if (window.dbg) Object.assign(window.dbg, {OBS, CONES, PADS, coneHits, LANE, BRIDGES, LIFT, LEN, trackPos, terrain, roadY, CHUNKS, gates, gateIdx, cols, W, pts, nearest, collide, rocks, JUMPS, hAt, curv});
+    history.replaceState(null, '', location.pathname + (id ? '?t=' + id : '')); // a refresh stays on this circuit
+    pickTrack = id; status(''); switching = null;
+    document.querySelectorAll('#trk .tcard').forEach(x => x.setAttribute('aria-pressed', x.dataset.id === id)); $('trkn').textContent = (TRK ? TRK.km : 1) + ' km'; // a friend's track shows as picked
+  })();
+}
+const loadPicked = go => { if (pickTrack === (TRK ? TRK.id : '')) return false; switchTrack(pickTrack).then(() => $(go === 'solo' ? 'bSolo' : 'bHost').click()); return true; };
+$('bHost').onclick = () => { audioOn(); if (loadPicked('host')) return; host(); }; $('bJoin').onclick = () => { audioOn(); join(); };
 $('pin').onkeydown = e => { if (e.key === 'Enter') join(); };
-$('bSolo').onclick = () => { if (loadPicked('solo')) return; audioOn(); resetNet(); lane = 0; begin(); };
+$('bSolo').onclick = () => { audioOn(); if (loadPicked('solo')) return; resetNet(); lane = 0; begin(); };
 $('bAgain').onclick = () => { audioOn(); send({t: 'go'}); begin(); };
 // pause: freezes the world and the clock (solo); with a friend the clock keeps running so pausing can't win a race
 let paused = 0; // performance.now() when paused, 0 while running
@@ -910,8 +933,7 @@ setInterval(() => { if (state !== 'menu') send({t: 's', x: +me.x.toFixed(2), z: 
 
 // ---------- minimap ----------
 const mc = $('map').getContext('2d');
-const xs = pts.map(p => p.x), zs = pts.map(p => p.z), mnx = Math.min(...xs), mnz = Math.min(...zs);
-const ms = 170 / Math.max(Math.max(...xs) - mnx, Math.max(...zs) - mnz);
+let mnx, mnz, ms; const mapFit = () => { const xs = pts.map(p => p.x), zs = pts.map(p => p.z); mnx = Math.min(...xs); mnz = Math.min(...zs); ms = 170 / Math.max(Math.max(...xs) - mnx, Math.max(...zs) - mnz); }; mapFit();
 const mp = (x, z) => [11 + (x - mnx) * ms, 11 + (z - mnz) * ms];
 function drawMap() {
   mc.clearRect(0, 0, 192, 192); mc.lineWidth = 6; mc.strokeStyle = '#d2b383'; mc.beginPath();
