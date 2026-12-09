@@ -670,6 +670,7 @@ function auto(c, sx, dt = 1 / 60, br = 0) {
   const ref = c.h + (Math.hypot(c.vx, c.vz) > 3 ? AST[2] * wrap(Math.atan2(c.vx, c.vz) - c.h) : 0); // blend of where the car points and where it's going
   const diff = wrap(aim - ref);
   const st = Math.max(-1, Math.min(1, sx * AST[0] + (c.air ? 0 : Math.max(-1, Math.min(1, -diff * AST[1])))));
+  if (!autoBrake && br > 0) c.nosT = 0; // your brake cancels a running NOS for good (it doesn't come back when you let go)
   return {steer: st, gas: brake ? 0 : autoBrake ? (over > -1 ? 0 : 1) : 1, brake, hb, nos: (c.nosT || 0) > 0 && !brake};
 }
 const NONE = {steer: 0, gas: 0, brake: 0, hb: false, nos: false};
